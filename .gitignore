@@ -2,6 +2,12 @@
 .DS_Store
 Thumbs.db
 
+# SwiftPM & build outputs
+.build/
+.swiftpm/
+dist/
+build/
+
 # QA artifacts
 qa-*.png
 

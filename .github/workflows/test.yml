@@ -1,0 +1,20 @@
+name: test
+
+on:
+  push:
+    branches: [main, master, feat/apple-native-swift]
+  pull_request:
+    branches: [main, master]
+
+jobs:
+  swift-test:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run Swift tests
+        run: swift test
+      - name: Lint hardcoded user paths
+        run: |
+          if grep -rnE '/Users/[a-zA-Z0-9._-]+/' Sources Tests scripts Package.swift Makefile; then
+            exit 1
+          fi
