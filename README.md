@@ -5,27 +5,17 @@
 ## Capabilities
 
 - **DNPVN 2026 Tide Engine (`TideEngine`)**: Embedded 1,411-event Brazilian Navy Porto de Cabedelo (Carta 830, 44 harmonic components, UTC-3) table with $O(\log n)$ binary search and cosine interpolation.
-- **Live Open-Meteo Wind (`WeatherService`)**: Async wind, gusts, direction, temperature, and 48-hour forecast in knots with custom GO KITE / GYM / TOO GUSTY / REPAIR logic.
-- **Persistent State (`StateStore`)**: Atomic JSON storage (`~/Library/Application Support/LifeCommandCenter/state.json`), 4 habits + streak counter + 28-day heatmap, shoulder recovery lock on Muay Thai, AI project timer & session history, mood & notes, and real 7-day weekly review metrics.
-- **macOS Integrations**: Read-only `EventKit` Calendar bridge for today's macOS events plus 1-click launcher for installed `~/Applications/my-apps` native companion apps.
+- **Live Open-Meteo Wind (`WeatherService`)**: Async wind, gusts, direction, temperature, and 48-hour forecast in knots with custom GO KITE / GYM / TOO GUSTY / REPAIR verdict logic.
+- **Persistent State (`StateStore`)**: Atomic JSON storage at `~/Library/Application Support/LifeCommandCenter/state.json` (override with `LCC_STATE_PATH` or `--state-path`), 4 habits + streaks + 28-day heatmap, shoulder recovery lock on Muay Thai, AI project timer & session history, mood & notes, and real 7-day weekly rollups.
+- **macOS Integrations**: Read-only `EventKit` Calendar bridge (`CalendarBridge`) for today's macOS events plus 1-click launcher (`NativeAppsBridge`) for installed `~/Applications/my-apps` native companion apps.
 
-## Build & Run
+## Quick Start (Installed `my-apps` Runner)
 
-```bash
-swift build
-swift test
-./scripts/build_app.sh   # outputs dist/LifeCommandCenter.app and dist/life-cc
-```
+- **App bundle:** `~/Applications/my-apps/LifeCommandCenter.app`
+- **CLI binary:** `~/Applications/my-apps/bin/life-cc`
 
-Install into `my-apps`:
-
-```bash
-install-my-apps.sh --write
-```
-
-### CLI Usage (`life-cc`)
-
-```bash
+```zsh
+open ~/Applications/my-apps/LifeCommandCenter.app
 life-cc status [--offline] [--json]
 life-cc kite [--offline] [--json]
 life-cc tide [--date YYYY-MM-DD]
@@ -34,6 +24,14 @@ life-cc projects [add "Name" --priority high | remove <id>]
 life-cc session [start <id> | stop | status]
 life-cc shoulder [minus | heal | set <days>]
 life-cc week [--json]
+```
+
+## Build, Test & Re-install
+
+```zsh
+swift test
+./scripts/build_app.sh                              # outputs dist/LifeCommandCenter.app and dist/life-cc
+~/Workspace/10-19_Operations/11_mac-config/install-my-apps.sh --build --write
 ```
 
 Upgrade comparison: [`docs/APPLE_NATIVE_UPGRADE.md`](docs/APPLE_NATIVE_UPGRADE.md).
