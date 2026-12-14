@@ -8,10 +8,28 @@ struct TodayView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 nudgeBanner
+                if let banner = model.statusBannerMessage {
+                    HStack(spacing: 8) {
+                        Image(systemName: "info.circle")
+                            .foregroundStyle(.blue)
+                        Text(banner)
+                            .font(.caption)
+                        Spacer()
+                        Button("Dismiss") {
+                            model.statusBannerMessage = nil
+                        }
+                        .buttonStyle(.borderless)
+                        .font(.caption)
+                    }
+                    .padding(10)
+                    .background(Color.blue.opacity(0.08))
+                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                }
                 if model.settings.shoulderDaysLeft > 0 {
                     shoulderRecoveryBar
                 }
                 verdictCard
+                remindersSection
                 HStack(alignment: .top, spacing: 16) {
                     VStack(spacing: 16) {
                         scheduleSection
@@ -21,6 +39,7 @@ struct TodayView: View {
 
                     VStack(spacing: 16) {
                         habitsSection
+                        workspacePulseSection
                         projectsSection
                         moodAndNotesSection
                     }
@@ -64,6 +83,10 @@ struct TodayView: View {
                     .foregroundStyle(.secondary)
             }
             Spacer()
+            Button("Remind me") {
+                model.addShoulderClearReminder()
+            }
+            .buttonStyle(.bordered)
             Button("-1 Day") {
                 model.decrementShoulder()
             }
@@ -208,6 +231,357 @@ struct TodayView: View {
         }
     }
 
+    private var remindersSection: some View {
+        GroupBox {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 10) {
+                    Label("Apple Reminders", systemImage: "checklist")
+                        .font(.headline)
+
+                    if model.reminderAccess == .authorized {
+                        Text("\(model.openRemindersCount) open")
+                            .font(.caption.monospacedDigit().bold())
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 2)
+                            .background(Color.accentColor.opacity(0.14))
+                            .clipShape(Capsule())
+                    }
+
+                    Spacer()
+
+                    if model.reminderAccess == .authorized {
+                        if model.remindersDisplayMode == .byList {
+                            Toggle("Show empty", isOn: Binding(
+                                get: { model.showEmptySecondaryLists },
+                                set: { model.setShowEmptySecondaryLists($0) }
+                            ))
+                            .toggleStyle(.checkbox)
+                            .font(.caption)
+                        }
+
+                        Picker("", selection: $model.remindersDisplayMode) {
+                            ForEach(RemindersDisplayMode.allCases) { mode in
+                                Text(mode.rawValue).tag(mode)
+                            }
+                        }
+                        .pickerStyle(.segmented)
+                        .frame(width: 170)
+                    }
+                }
+
+                if model.reminderAccess == .notDetermined {
+                    HStack {
+                        Text("Connect Apple Reminders to view your lists (To Do, Appointments, Computer, Supermarket, Home) and check off tasks here.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        Button("Grant Access") {
+                            model.requestRemindersAccess()
+                        }
+                        .buttonStyle(.borderedProminent)
+                    }
+                    .padding(.vertical, 6)
+                } else if model.reminderAccess == .denied {
+                    HStack {
+                        Text("Reminders permission denied in System Settings → Privacy & Security.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        Button("Open Settings") {
+                            if let url = URL(string: "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_Reminders") {
+                                NSWorkspace.shared.open(url)
+                            }
+                        }
+                        .buttonStyle(.bordered)
+                    }
+                    .padding(.vertical, 6)
+                } else {
+                    if model.remindersDisplayMode == .byList {
+                        LazyVGrid(
+                            columns: [GridItem(.adaptive(minimum: 215), spacing: 12, alignment: .top)],
+                            alignment: .leading,
+                            spacing: 12
+                        ) {
+                            ForEach(model.reminderListDivisions) { division in
+                                reminderDivisionCard(division)
+                            }
+                        }
+                    } else {
+                        if model.reminderBands.isEmpty {
+                            Text("No open reminders due in your ±5-day window.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .padding(.vertical, 2)
+                        } else {
+                            VStack(alignment: .leading, spacing: 10) {
+                                ForEach(model.reminderBands) { band in
+                                    VStack(alignment: .leading, spacing: 5) {
+                                        Text("\(band.kind.title.uppercased()) (\(band.items.count))")
+                                            .font(.caption2.bold())
+                                            .foregroundStyle(bandTint(band.kind))
+
+                                        ForEach(band.items.prefix(8)) { item in
+                                            Button {
+                                                model.completeReminder(item)
+                                            } label: {
+                                                HStack(spacing: 8) {
+                                                    Image(systemName: "circle")
+                                                        .foregroundStyle(bandTint(band.kind))
+                                                    VStack(alignment: .leading, spacing: 1) {
+                                                        Text(item.title)
+                                                            .font(.callout)
+                                                            .foregroundStyle(.primary)
+                                                            .lineLimit(1)
+                                                        Text(item.detailLabel(relativeTo: model.now))
+                                                            .font(.caption2)
+                                                            .foregroundStyle(.secondary)
+                                                    }
+                                                    Spacer()
+                                                }
+                                            }
+                                            .buttonStyle(.plain)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    Divider()
+
+                    HStack(spacing: 8) {
+                        TextField("Quick-add reminder…", text: $model.newReminderTitle)
+                            .textFieldStyle(.roundedBorder)
+                            .onSubmit { model.addQuickReminder() }
+
+                        if !model.reminderLists.isEmpty {
+                            Picker("", selection: $model.newReminderList) {
+                                ForEach(model.reminderLists, id: \.self) { list in
+                                    Text(list).tag(list)
+                                }
+                            }
+                            .frame(width: 130)
+                        }
+
+                        Toggle("Due today", isOn: $model.newReminderDueToday)
+                            .toggleStyle(.checkbox)
+                            .font(.caption)
+
+                        Button("Add") {
+                            model.addQuickReminder()
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(model.newReminderTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    }
+                }
+            }
+            .padding(.vertical, 4)
+        }
+    }
+
+    private func reminderDivisionCard(_ division: ReminderListDivision) -> some View {
+        let isExpanded = model.expandedListIDs.contains(division.id)
+        let maxCollapsed = 5
+        let visibleItems = isExpanded ? division.items : Array(division.items.prefix(maxCollapsed))
+        let hiddenCount = max(0, division.items.count - maxCollapsed)
+        let tint = divisionColor(division.tintName)
+        let isSelectedForQuickAdd = RemindersBridge.normalizeListName(model.newReminderList) == division.id
+
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                Image(systemName: division.systemImage)
+                    .foregroundStyle(tint)
+                Text(division.title)
+                    .font(.callout.weight(.semibold))
+                    .lineLimit(1)
+                Spacer(minLength: 4)
+                Text("\(division.items.count)")
+                    .font(.caption.monospacedDigit().bold())
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 1)
+                    .background(tint.opacity(0.16))
+                    .foregroundStyle(tint)
+                    .clipShape(Capsule())
+                Button {
+                    model.selectQuickAddList(division.title)
+                } label: {
+                    Image(systemName: isSelectedForQuickAdd ? "plus.circle.fill" : "plus.circle")
+                        .foregroundStyle(isSelectedForQuickAdd ? tint : .secondary)
+                }
+                .buttonStyle(.plain)
+                .help("Target \(division.title) in Quick Add below")
+            }
+
+            if division.items.isEmpty {
+                Text("No open items")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .padding(.vertical, 2)
+            } else {
+                VStack(alignment: .leading, spacing: 5) {
+                    ForEach(visibleItems) { item in
+                        let isOverdue = isReminderOverdue(item)
+                        Button {
+                            model.completeReminder(item)
+                        } label: {
+                            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                                Image(systemName: "circle")
+                                    .font(.caption)
+                                    .foregroundStyle(isOverdue ? .red : tint)
+                                Text(item.title)
+                                    .font(.caption)
+                                    .foregroundStyle(.primary)
+                                    .lineLimit(1)
+                                Spacer(minLength: 4)
+                                if let due = item.dueDate {
+                                    Text(shortReminderDate(due, hasTime: item.hasTime))
+                                        .font(.caption2.monospacedDigit())
+                                        .foregroundStyle(isOverdue ? .red : .secondary)
+                                }
+                            }
+                        }
+                        .buttonStyle(.plain)
+                    }
+
+                    if hiddenCount > 0 {
+                        Button(isExpanded ? "Show less" : "+\(hiddenCount) more") {
+                            model.toggleExpandList(division.id)
+                        }
+                        .font(.caption2.weight(.medium))
+                        .buttonStyle(.borderless)
+                        .foregroundStyle(tint)
+                    }
+                }
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .background(.background.secondary)
+        .overlay(
+            RoundedRectangle(cornerRadius: 10)
+                .stroke(isSelectedForQuickAdd ? tint.opacity(0.45) : Color.secondary.opacity(0.15), lineWidth: 1)
+        )
+        .clipShape(RoundedRectangle(cornerRadius: 10))
+    }
+
+    private func divisionColor(_ tintName: String) -> Color {
+        switch tintName {
+        case "blue": return .blue
+        case "yellow": return .yellow
+        case "indigo": return .indigo
+        case "orange": return .orange
+        case "teal": return .teal
+        case "green": return .green
+        default: return .secondary
+        }
+    }
+
+    private func isReminderOverdue(_ item: ReminderItem) -> Bool {
+        guard let due = item.dueDate else { return false }
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TideEngine.fortalezaTimeZone
+        return due < cal.startOfDay(for: model.now)
+    }
+
+    private func shortReminderDate(_ date: Date, hasTime: Bool) -> String {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TideEngine.fortalezaTimeZone
+        if cal.isDate(date, inSameDayAs: model.now) {
+            return hasTime ? date.formatted(date: .omitted, time: .shortened) : "Today"
+        }
+        let fmt = DateFormatter()
+        fmt.timeZone = TideEngine.fortalezaTimeZone
+        fmt.locale = Locale(identifier: "en_US_POSIX")
+        fmt.dateFormat = "MMM d"
+        return fmt.string(from: date)
+    }
+
+    private func bandTint(_ kind: ReminderBandKind) -> Color {
+        switch kind {
+        case .overdue: return .orange
+        case .today: return .blue
+        case .upcoming: return .teal
+        }
+    }
+
+    private var workspacePulseSection: some View {
+        GroupBox("Workspace Pulse (Daily Pulse)") {
+            if let pulse = model.pulseSummary {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Text("\(pulse.attentionCount) repo(s) need attention · \(pulse.localGit) local")
+                            .font(.callout.weight(.medium))
+                        Spacer()
+                        if pulse.isStale {
+                            Text("OLDER THAN TODAY")
+                                .font(.caption2.bold())
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background(Color.orange.opacity(0.18))
+                                .foregroundStyle(.orange)
+                                .clipShape(Capsule())
+                        }
+                        Button("Open Daily Pulse") {
+                            model.openDailyPulse()
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                    }
+
+                    if let briefTitle = pulse.briefTitle {
+                        Text("\(briefTitle) \(pulse.briefGeneratedAt.map { "(\($0))" } ?? "")")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+
+                    if pulse.attentionRepos.isEmpty {
+                        Text("All local repositories are clean.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    } else {
+                        ForEach(pulse.attentionRepos.prefix(5)) { repo in
+                            HStack(spacing: 8) {
+                                Text(repo.name)
+                                    .font(.callout)
+                                    .lineLimit(1)
+                                Text(repo.branch)
+                                    .font(.caption2.monospaced())
+                                    .foregroundStyle(.secondary)
+                                Text("(\(repo.changes))")
+                                    .font(.caption.monospacedDigit())
+                                    .foregroundStyle(.orange)
+                                Spacer()
+                                Button {
+                                    model.startSessionForPulseRepo(repo)
+                                } label: {
+                                    Label("Focus", systemImage: "play.fill")
+                                        .font(.caption2)
+                                }
+                                .buttonStyle(.bordered)
+                                .controlSize(.small)
+                            }
+                        }
+                    }
+                }
+                .padding(.vertical, 4)
+            } else {
+                HStack {
+                    Text("ProjectPulse status.json not found.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Open Daily Pulse") {
+                        model.openDailyPulse()
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                }
+                .padding(.vertical, 4)
+            }
+        }
+    }
+
     private var habitsSection: some View {
         GroupBox("Habits & 28-Day Heatmap") {
             VStack(alignment: .leading, spacing: 10) {
@@ -338,6 +712,20 @@ struct TodayView: View {
                 .frame(height: 90)
                 .clipShape(RoundedRectangle(cornerRadius: 6))
                 .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.secondary.opacity(0.2)))
+
+                HStack {
+                    Text("Syncs conditions, habits, safe deep-work & notes.")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Button {
+                        _ = model.exportTodayToObsidian()
+                    } label: {
+                        Label("Export → Obsidian", systemImage: "square.and.arrow.up")
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                }
             }
             .padding(.vertical, 4)
         }

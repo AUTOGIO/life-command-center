@@ -11,7 +11,9 @@ let package = Package(
         .executable(name: "life-cc", targets: ["LifeCommandCenterCLI"]),
         .executable(name: "LifeCommandCenterApp", targets: ["LifeCommandCenterApp"]),
     ],
-    dependencies: [],
+    dependencies: [
+        .package(path: "../../../40-49_Resources/gmt-brand-kit")
+    ],
     targets: [
         .target(
             name: "LifeCommandCenterCore",
@@ -28,13 +30,18 @@ let package = Package(
         ),
         .executableTarget(
             name: "LifeCommandCenterApp",
-            dependencies: ["LifeCommandCenterCore"],
+            dependencies: [
+                "LifeCommandCenterCore",
+                .product(name: "GMTBrandKit", package: "gmt-brand-kit"),
+            ],
             path: "Sources/LifeCommandCenterApp",
             linkerSettings: [
                 .linkedFramework("SwiftUI"),
                 .linkedFramework("AppKit"),
                 .linkedFramework("Charts"),
                 .linkedFramework("EventKit"),
+                .linkedFramework("AppIntents"),
+                .linkedFramework("UserNotifications"),
             ]
         ),
         .testTarget(

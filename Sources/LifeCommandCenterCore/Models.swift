@@ -45,6 +45,7 @@ public struct LCCSettings: Codable, Equatable, Sendable {
     public var shoulderDaysLeft: Int
     public var shoulderTargetDate: String?
     public var kiteStatus: KiteStatus
+    public var enableKiteNotifications: Bool
 
     public init(
         lat: Double = -7.115,
@@ -54,7 +55,8 @@ public struct LCCSettings: Codable, Equatable, Sendable {
         maxTideM: Double = 1.6,
         shoulderDaysLeft: Int = 3,
         shoulderTargetDate: String? = nil,
-        kiteStatus: KiteStatus = .repair
+        kiteStatus: KiteStatus = .repair,
+        enableKiteNotifications: Bool = false
     ) {
         self.lat = lat
         self.lon = lon
@@ -64,6 +66,25 @@ public struct LCCSettings: Codable, Equatable, Sendable {
         self.shoulderDaysLeft = shoulderDaysLeft
         self.shoulderTargetDate = shoulderTargetDate
         self.kiteStatus = kiteStatus
+        self.enableKiteNotifications = enableKiteNotifications
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case lat, lon, minWindKt, maxGustsKt, maxTideM, shoulderDaysLeft, shoulderTargetDate, kiteStatus, enableKiteNotifications
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let defaults = LCCSettings()
+        self.lat = try c.decodeIfPresent(Double.self, forKey: .lat) ?? defaults.lat
+        self.lon = try c.decodeIfPresent(Double.self, forKey: .lon) ?? defaults.lon
+        self.minWindKt = try c.decodeIfPresent(Double.self, forKey: .minWindKt) ?? defaults.minWindKt
+        self.maxGustsKt = try c.decodeIfPresent(Double.self, forKey: .maxGustsKt) ?? defaults.maxGustsKt
+        self.maxTideM = try c.decodeIfPresent(Double.self, forKey: .maxTideM) ?? defaults.maxTideM
+        self.shoulderDaysLeft = try c.decodeIfPresent(Int.self, forKey: .shoulderDaysLeft) ?? defaults.shoulderDaysLeft
+        self.shoulderTargetDate = try c.decodeIfPresent(String.self, forKey: .shoulderTargetDate)
+        self.kiteStatus = try c.decodeIfPresent(KiteStatus.self, forKey: .kiteStatus) ?? defaults.kiteStatus
+        self.enableKiteNotifications = try c.decodeIfPresent(Bool.self, forKey: .enableKiteNotifications) ?? defaults.enableKiteNotifications
     }
 }
 
@@ -94,11 +115,13 @@ public struct AIProject: Codable, Equatable, Identifiable, Sendable {
     public var id: Int
     public var name: String
     public var priority: ProjectPriority
+    public var sourceRepo: String?
 
-    public init(id: Int, name: String, priority: ProjectPriority) {
+    public init(id: Int, name: String, priority: ProjectPriority, sourceRepo: String? = nil) {
         self.id = id
         self.name = name
         self.priority = priority
+        self.sourceRepo = sourceRepo
     }
 
     public static var defaults: [AIProject] {
@@ -224,13 +247,15 @@ public struct TideReading: Equatable, Sendable {
     public var prev: TideEvent?
     public var next: TideEvent?
     public var fraction: Double
+    public var isEstimated: Bool
 
-    public init(height: Double, trend: TideTrend, prev: TideEvent?, next: TideEvent?, fraction: Double) {
+    public init(height: Double, trend: TideTrend, prev: TideEvent?, next: TideEvent?, fraction: Double, isEstimated: Bool = false) {
         self.height = height
         self.trend = trend
         self.prev = prev
         self.next = next
         self.fraction = fraction
+        self.isEstimated = isEstimated
     }
 
     public var formattedHeight: String {
@@ -283,6 +308,20 @@ public struct WindHourlyPoint: Identifiable, Equatable, Sendable {
     public var speedKt: Double
     public var gustsKt: Double
     public var directionDeg: Double
+
+    public init(
+        timeISO: String,
+        timestamp: Date,
+        speedKt: Double,
+        gustsKt: Double,
+        directionDeg: Double
+    ) {
+        self.timeISO = timeISO
+        self.timestamp = timestamp
+        self.speedKt = speedKt
+        self.gustsKt = gustsKt
+        self.directionDeg = directionDeg
+    }
 }
 
 public enum VerdictState: String, Codable, Sendable {
@@ -301,6 +340,26 @@ public struct ConditionsVerdict: Equatable, Sendable {
     public var windOk: Bool?
     public var gustsOk: Bool?
     public var tideOk: Bool?
+
+    public init(
+        state: VerdictState,
+        headline: String,
+        badgeText: String,
+        reason: String,
+        kiteReady: Bool,
+        windOk: Bool? = nil,
+        gustsOk: Bool? = nil,
+        tideOk: Bool? = nil
+    ) {
+        self.state = state
+        self.headline = headline
+        self.badgeText = badgeText
+        self.reason = reason
+        self.kiteReady = kiteReady
+        self.windOk = windOk
+        self.gustsOk = gustsOk
+        self.tideOk = tideOk
+    }
 }
 
 public struct ScheduleBlock: Identifiable, Equatable, Sendable {
@@ -369,4 +428,224 @@ public struct InstalledAppItem: Identifiable, Equatable, Sendable {
     public var name: String
     public var path: String
     public var isInstalled: Bool
+
+    public init(name: String, path: String, isInstalled: Bool) {
+        self.name = name
+        self.path = path
+        self.isInstalled = isInstalled
+    }
+}
+
+// MARK: - Reminders, ProjectPulse & Kite Window Models
+
+public enum ReminderBandKind: String, Codable, CaseIterable, Sendable {
+    case overdue
+    case today
+    case upcoming
+
+    public var title: String {
+        switch self {
+        case .overdue: return "Overdue"
+        case .today: return "Today"
+        case .upcoming: return "Upcoming"
+        }
+    }
+
+    public var tintName: String {
+        switch self {
+        case .overdue: return "orange"
+        case .today: return "blue"
+        case .upcoming: return "teal"
+        }
+    }
+}
+
+public struct ReminderItem: Identifiable, Codable, Equatable, Sendable {
+    public var id: String
+    public var title: String
+    public var dueDate: Date?
+    public var hasTime: Bool
+    public var listName: String
+    public var priority: Int
+    public var notes: String?
+    public var isCompleted: Bool
+
+    public init(
+        id: String,
+        title: String,
+        dueDate: Date? = nil,
+        hasTime: Bool = true,
+        listName: String = "Reminders",
+        priority: Int = 0,
+        notes: String? = nil,
+        isCompleted: Bool = false
+    ) {
+        self.id = id
+        self.title = title
+        self.dueDate = dueDate
+        self.hasTime = hasTime
+        self.listName = listName
+        self.priority = priority
+        self.notes = notes
+        self.isCompleted = isCompleted
+    }
+
+    public func detailLabel(relativeTo now: Date = Date(), timeZone: TimeZone = TideEngine.fortalezaTimeZone) -> String {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = timeZone
+        let startOfToday = cal.startOfDay(for: now)
+
+        let when: String
+        if let dueDate {
+            let fmt = DateFormatter()
+            fmt.timeZone = timeZone
+            fmt.locale = Locale(identifier: "en_US_POSIX")
+            if hasTime {
+                fmt.dateFormat = dueDate < startOfToday ? "MMM d, HH:mm" : (cal.isDate(dueDate, inSameDayAs: now) ? "HH:mm" : "EEE HH:mm")
+            } else {
+                fmt.dateFormat = "MMM d"
+            }
+            let formatted = fmt.string(from: dueDate)
+            when = dueDate < startOfToday ? "Overdue · \(formatted)" : formatted
+        } else {
+            when = "No due date"
+        }
+
+        let trimmedList = listName.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmedList.isEmpty ? when : "\(when) · \(trimmedList)"
+    }
+}
+
+public struct ReminderBand: Identifiable, Equatable, Sendable {
+    public var kind: ReminderBandKind
+    public var items: [ReminderItem]
+    public var id: String { kind.rawValue }
+
+    public init(kind: ReminderBandKind, items: [ReminderItem]) {
+        self.kind = kind
+        self.items = items
+    }
+}
+
+public struct ReminderListDivision: Identifiable, Codable, Equatable, Sendable {
+    public var id: String
+    public var title: String
+    public var systemImage: String
+    public var tintName: String
+    public var items: [ReminderItem]
+    public var isPrimary: Bool
+
+    public init(
+        id: String,
+        title: String,
+        systemImage: String,
+        tintName: String,
+        items: [ReminderItem],
+        isPrimary: Bool
+    ) {
+        self.id = id
+        self.title = title
+        self.systemImage = systemImage
+        self.tintName = tintName
+        self.items = items
+        self.isPrimary = isPrimary
+    }
+}
+
+public struct PulseRepoItem: Identifiable, Codable, Equatable, Sendable {
+    public var id: String { "\(kind)-\(name)" }
+    public var name: String
+    public var branch: String
+    public var state: String
+    public var changes: Int
+    public var kind: String
+    public var lastCommitRelative: String?
+    public var lastMessage: String?
+
+    public init(
+        name: String,
+        branch: String = "—",
+        state: String = "unknown",
+        changes: Int = 0,
+        kind: String = "Project",
+        lastCommitRelative: String? = nil,
+        lastMessage: String? = nil
+    ) {
+        self.name = name
+        self.branch = branch
+        self.state = state
+        self.changes = changes
+        self.kind = kind
+        self.lastCommitRelative = lastCommitRelative
+        self.lastMessage = lastMessage
+    }
+}
+
+public struct PulseSnapshotSummary: Codable, Equatable, Sendable {
+    public var generatedAt: String
+    public var localGit: Int
+    public var attentionCount: Int
+    public var portfolioCount: Int
+    public var attentionRepos: [PulseRepoItem]
+    public var allRepos: [PulseRepoItem]
+    public var isStale: Bool
+    public var briefTitle: String?
+    public var briefGeneratedAt: String?
+
+    public init(
+        generatedAt: String,
+        localGit: Int,
+        attentionCount: Int,
+        portfolioCount: Int,
+        attentionRepos: [PulseRepoItem],
+        allRepos: [PulseRepoItem],
+        isStale: Bool,
+        briefTitle: String? = nil,
+        briefGeneratedAt: String? = nil
+    ) {
+        self.generatedAt = generatedAt
+        self.localGit = localGit
+        self.attentionCount = attentionCount
+        self.portfolioCount = portfolioCount
+        self.attentionRepos = attentionRepos
+        self.allRepos = allRepos
+        self.isStale = isStale
+        self.briefTitle = briefTitle
+        self.briefGeneratedAt = briefGeneratedAt
+    }
+}
+
+public struct KiteWindow: Identifiable, Codable, Equatable, Sendable {
+    public var id: String { "\(Int(start.timeIntervalSince1970))-\(Int(end.timeIntervalSince1970))" }
+    public var start: Date
+    public var end: Date
+    public var minWindKt: Double
+    public var maxWindKt: Double
+    public var maxGustKt: Double
+    public var directionLabel: String
+    public var minTideM: Double
+    public var maxTideM: Double
+    public var hourCount: Int
+
+    public init(
+        start: Date,
+        end: Date,
+        minWindKt: Double,
+        maxWindKt: Double,
+        maxGustKt: Double,
+        directionLabel: String,
+        minTideM: Double,
+        maxTideM: Double,
+        hourCount: Int
+    ) {
+        self.start = start
+        self.end = end
+        self.minWindKt = minWindKt
+        self.maxWindKt = maxWindKt
+        self.maxGustKt = maxGustKt
+        self.directionLabel = directionLabel
+        self.minTideM = minTideM
+        self.maxTideM = maxTideM
+        self.hourCount = hourCount
+    }
 }

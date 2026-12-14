@@ -38,6 +38,11 @@ struct CockpitView: View {
                             Text(item.isInstalled ? "Installed in my-apps" : "Not installed")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
+                            if item.name == "Daily Pulse", let pulse = model.pulseSummary {
+                                Text("\(pulse.attentionCount) attention · \(pulse.localGit) local repos")
+                                    .font(.caption2)
+                                    .foregroundStyle(pulse.attentionCount > 0 ? .orange : .green)
+                            }
                             HStack {
                                 Spacer()
                                 Button("Open") {

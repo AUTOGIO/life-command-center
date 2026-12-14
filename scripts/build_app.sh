@@ -35,6 +35,18 @@ if [[ -d "${BIN_PATH}/LifeCommandCenter_LifeCommandCenterCore.bundle" ]]; then
   cp -R "${BIN_PATH}/LifeCommandCenter_LifeCommandCenterCore.bundle" "${RESOURCES_DIR}/"
 fi
 
+if [[ -f "${REPO_ROOT}/assets/AppIcon.icns" ]]; then
+  cp "${REPO_ROOT}/assets/AppIcon.icns" "${RESOURCES_DIR}/AppIcon.icns"
+elif [[ -f "${REPO_ROOT}/assets/AppIcon.png" ]] && command -v sips >/dev/null 2>&1; then
+  sips -z 512 512 -s format icns "${REPO_ROOT}/assets/AppIcon.png" --out "${RESOURCES_DIR}/AppIcon.icns" >/dev/null
+fi
+
+for brand_logo in gmc-logo.png gmt-logo.png; do
+  if [[ -f "${REPO_ROOT}/assets/${brand_logo}" ]]; then
+    cp "${REPO_ROOT}/assets/${brand_logo}" "${RESOURCES_DIR}/${brand_logo}"
+  fi
+done
+
 cat > "${CONTENTS_DIR}/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -46,6 +58,8 @@ cat > "${CONTENTS_DIR}/Info.plist" <<'PLIST'
   <string>Life Command Center</string>
   <key>CFBundleExecutable</key>
   <string>LifeCommandCenterApp</string>
+  <key>CFBundleIconFile</key>
+  <string>AppIcon</string>
   <key>CFBundleIdentifier</key>
   <string>com.autogio.life-command-center</string>
   <key>CFBundleInfoDictionaryVersion</key>
@@ -55,15 +69,17 @@ cat > "${CONTENTS_DIR}/Info.plist" <<'PLIST'
   <key>CFBundlePackageType</key>
   <string>APPL</string>
   <key>CFBundleShortVersionString</key>
-  <string>2.0.0</string>
+  <string>2.1.0</string>
   <key>CFBundleVersion</key>
-  <string>2</string>
+  <string>3</string>
   <key>LSMinimumSystemVersion</key>
   <string>26.0</string>
   <key>NSHighResolutionCapable</key>
   <true/>
   <key>NSCalendarsFullAccessUsageDescription</key>
-  <string>Life Command Center reads today's macOS Calendar events to display them beside your daily blocks.</string>
+  <string>Life Command Center reads today's macOS Calendar events to display them beside your daily blocks and schedules kite windows.</string>
+  <key>NSRemindersFullAccessUsageDescription</key>
+  <string>Life Command Center reads and lets you complete or add Apple Reminders beside your daily blocks.</string>
 </dict>
 </plist>
 PLIST

@@ -9,6 +9,11 @@ private struct CLIArgs {
     var statePath: String?
     var dateKey: String?
     var priority: ProjectPriority = .medium
+    var listName: String?
+    var dueDateKey: String?
+    var vaultPath: String?
+    var dryRun: Bool = false
+    var byList: Bool = false
 }
 
 private func parseArgs(_ args: [String]) -> CLIArgs {
@@ -22,6 +27,10 @@ private func parseArgs(_ args: [String]) -> CLIArgs {
             parsed.json = true
         case "--offline":
             parsed.offline = true
+        case "--dry-run":
+            parsed.dryRun = true
+        case "--by-list":
+            parsed.byList = true
         case "--state-path":
             if i + 1 < args.count {
                 parsed.statePath = args[i + 1]
@@ -35,6 +44,21 @@ private func parseArgs(_ args: [String]) -> CLIArgs {
         case "--priority":
             if i + 1 < args.count {
                 parsed.priority = ProjectPriority(rawValue: args[i + 1].lowercased()) ?? .medium
+                i += 1
+            }
+        case "--list":
+            if i + 1 < args.count {
+                parsed.listName = args[i + 1]
+                i += 1
+            }
+        case "--due":
+            if i + 1 < args.count {
+                parsed.dueDateKey = args[i + 1]
+                i += 1
+            }
+        case "--vault-path":
+            if i + 1 < args.count {
+                parsed.vaultPath = args[i + 1]
                 i += 1
             }
         case "-h", "--help", "help":
@@ -61,20 +85,29 @@ private func printUsage() {
           life-cc <command> [subcommands] [options]
 
         COMMANDS:
-          status                                  Today block, nudge, kite verdict, habits & tide
-          kite                                    Live wind + DNPVN tide + GO KITE / GYM verdict
-          tide [--date YYYY-MM-DD]                DNPVN tide level, trend, and next extremes
-          habits [toggle <id>]                    List habits & streaks or toggle gym|kite|muay|dogs
-          projects [add <name> | remove <id>]     List, add, or remove AI projects
-          session [start <id> | stop | status]    Track deep-work AI session timer
-          shoulder [minus | heal | set <days>]    Manage shoulder recovery countdown
-          week                                    Real 7-day habit, session, and kite/gym summary
-          help                                    Show this help text
+          life-cc status                                  Today block, nudge, kite verdict, habits & tide
+          life-cc kite                                    Live wind + DNPVN tide + GO KITE / GYM verdict
+          life-cc windows                                 Next 48h daylight kite windows (wind + tide aligned)
+          life-cc tide [--date YYYY-MM-DD]                DNPVN tide level, trend, and next extremes
+          life-cc pulse                                   ProjectPulse repo attention + Daily Brief metadata
+          life-cc reminders [lists | add <title> | done <id> | delete-list <name>]
+                                                  List, group by list, add, complete, or remove empty list
+          life-cc habits [toggle <id>]                    List habits & streaks or toggle gym|kite|muay|dogs
+          life-cc projects [add <name> | remove <id>]     List, add, or remove AI projects
+          life-cc session [start <id> | stop | status]    Track deep-work AI session timer
+          life-cc shoulder [minus | heal | set <days>]    Manage shoulder recovery countdown
+          life-cc week                                    Real 7-day habit, session, and kite/gym summary
+          life-cc export-daily [--dry-run]                Export today's summary to Obsidian 31_work-vault
+          life-cc help                                    Show this help text
 
         OPTIONS:
           --state-path <path>   Override state.json location
           --offline             Skip Open-Meteo network fetch (use DNPVN tide only)
           --priority <level>    Project priority for `projects add` (high|medium|low)
+          --list <name>         Reminders list name for `reminders add`
+          --due <YYYY-MM-DD>    Due date for `reminders add`
+          --vault-path <path>   Override Obsidian 31_work-vault path for `export-daily`
+          --dry-run             Preview without writing files
           --json                Emit JSON output
         """
     )
@@ -106,10 +139,11 @@ private func runCLI() async throws {
             lat: store.state.settings.lat,
             lon: store.state.settings.lon
         ))
+        let pulse = PulseBridge.load()
         let verdict = ConditionsAndNudgeEngine.evaluateConditions(settings: store.state.settings, wind: wind, tide: tide)
         let blockIdx = ConditionsAndNudgeEngine.currentBlockIndex()
         let block = blockIdx >= 0 ? ConditionsAndNudgeEngine.scheduleBlocks[blockIdx] : nil
-        let nudge = ConditionsAndNudgeEngine.buildNudge(state: store.state, verdict: verdict)
+        let nudge = ConditionsAndNudgeEngine.buildNudge(state: store.state, verdict: verdict, pulse: pulse)
         let habits = store.habitSnapshots()
 
         if opts.json {
@@ -122,8 +156,10 @@ private func runCLI() async throws {
                 let shoulderDaysLeft: Int
                 let kiteStatus: String
                 let tideHeightM: Double?
+                let tideEstimated: Bool
                 let windKt: Double?
                 let habitsDoneToday: [String]
+                let pulseAttentionCount: Int?
             }
             let payload = Payload(
                 dateKey: StateStore.dateKey(),
@@ -134,8 +170,10 @@ private func runCLI() async throws {
                 shoulderDaysLeft: store.state.settings.shoulderDaysLeft,
                 kiteStatus: store.state.settings.kiteStatus.rawValue,
                 tideHeightM: tide.map { ($0.height * 100).rounded() / 100 },
+                tideEstimated: tide?.isEstimated ?? false,
                 windKt: wind?.speedKt,
-                habitsDoneToday: habits.filter(\.doneToday).map { $0.habit.id }
+                habitsDoneToday: habits.filter(\.doneToday).map { $0.habit.id },
+                pulseAttentionCount: pulse?.attentionCount
             )
             try emitJSON(payload)
         } else {
@@ -147,10 +185,15 @@ private func runCLI() async throws {
             print("Verdict:  [\(verdict.badgeText)] \(verdict.reason)")
             print("Shoulder: \(store.state.settings.shoulderDaysLeft)d left | Kite: \(store.state.settings.kiteStatus.label)")
             if let tide {
-                print("Tide:     \(tide.formattedHeight) (\(tide.trend.label) \(tide.trend.arrow))")
+                let est = tide.isEstimated ? " [est]" : ""
+                print("Tide:     \(tide.formattedHeight) (\(tide.trend.label) \(tide.trend.arrow))\(est)")
             }
             if let wind {
                 print("Wind:     \(wind.speedKt) kt \(wind.directionLabel) (gusts \(wind.gustsKt) kt, \(Int(wind.temperatureC))°C)")
+            }
+            if let pulse {
+                let staleFlag = pulse.isStale ? " [stale]" : ""
+                print("Pulse:    \(pulse.attentionCount) repo(s) need attention / \(pulse.localGit) local\(staleFlag)")
             }
             print("Habits:")
             for snap in habits {
@@ -179,8 +222,10 @@ private func runCLI() async throws {
                 let windKt: Double?
                 let gustsKt: Double?
                 let direction: String?
+                let temperatureC: Double?
                 let tideHeightM: Double?
                 let tideTrend: String?
+                let tideEstimated: Bool
             }
             try emitJSON(KitePayload(
                 headline: verdict.headline,
@@ -189,33 +234,208 @@ private func runCLI() async throws {
                 windKt: wind?.speedKt,
                 gustsKt: wind?.gustsKt,
                 direction: wind?.directionLabel,
+                temperatureC: wind?.temperatureC,
                 tideHeightM: tide.map { ($0.height * 100).rounded() / 100 },
-                tideTrend: tide?.trend.rawValue
+                tideTrend: tide?.trend.rawValue,
+                tideEstimated: tide?.isEstimated ?? false
             ))
         } else {
             print("\(verdict.headline) · [\(verdict.badgeText)]")
             print("Reason: \(verdict.reason)")
             if let wind {
-                print("Wind:   \(wind.speedKt) kt \(wind.directionLabel) (gusts \(wind.gustsKt) kt)")
+                print("Wind:   \(wind.speedKt) kt \(wind.directionLabel) (gusts \(wind.gustsKt) kt, \(Int(wind.temperatureC))°C)")
             } else {
                 print("Wind:   offline / unavailable")
             }
             if let tide {
-                print("Tide:   \(tide.formattedHeight) \(tide.trend.label) \(tide.trend.arrow)")
+                let est = tide.isEstimated ? " [est]" : ""
+                print("Tide:   \(tide.formattedHeight) \(tide.trend.label) \(tide.trend.arrow)\(est)")
             }
+        }
+
+    case "windows":
+        let engine = try TideEngine.loadDefault()
+        let forecast: [WindHourlyPoint] = opts.offline ? [] : (try await WeatherService().fetch48hWind(
+            lat: store.state.settings.lat,
+            lon: store.state.settings.lon
+        ))
+        let windows = ConditionsAndNudgeEngine.findKiteWindows(
+            settings: store.state.settings,
+            forecast: forecast,
+            tideEngine: engine
+        )
+        if opts.json {
+            try emitJSON(windows)
+        } else if windows.isEmpty {
+            print(opts.offline ? "Offline mode: skipped 48h wind fetch." : "No qualifying daylight kite windows in the next 48 hours.")
+        } else {
+            let fmt = DateFormatter()
+            fmt.timeZone = TideEngine.fortalezaTimeZone
+            fmt.locale = Locale(identifier: "en_US_POSIX")
+            fmt.dateFormat = "EEE MM-dd HH:mm"
+            let endFmt = DateFormatter()
+            endFmt.timeZone = TideEngine.fortalezaTimeZone
+            endFmt.locale = Locale(identifier: "en_US_POSIX")
+            endFmt.dateFormat = "HH:mm"
+            print("Next 48h Daylight Kite Windows:")
+            for w in windows {
+                print("  - \(fmt.string(from: w.start))–\(endFmt.string(from: w.end)) | \(w.minWindKt)–\(w.maxWindKt) kt \(w.directionLabel) (gust \(w.maxGustKt) kt) | Tide \(String(format: "%.2f", w.minTideM))–\(String(format: "%.2f", w.maxTideM))m")
+            }
+        }
+
+    case "pulse":
+        guard let pulse = PulseBridge.load() else {
+            throw LCCError.missingResource("Could not load ProjectPulse status.json")
+        }
+        if opts.json {
+            try emitJSON(pulse)
+        } else {
+            let stale = pulse.isStale ? " [STALE]" : " [TODAY]"
+            print("ProjectPulse\(stale) · generatedAt=\(pulse.generatedAt)")
+            print("Repos: \(pulse.localGit) local git · \(pulse.attentionCount) attention · \(pulse.portfolioCount) portfolio")
+            if let briefTitle = pulse.briefTitle {
+                print("Daily Brief: \(briefTitle) (\(pulse.briefGeneratedAt ?? ""))")
+            }
+            if pulse.attentionRepos.isEmpty {
+                print("All repos clean.")
+            } else {
+                for repo in pulse.attentionRepos {
+                    print("  - [\(repo.kind)] \(repo.name) (\(repo.branch)): \(repo.changes) change(s)")
+                }
+            }
+        }
+
+    case "reminders":
+        let bridge = RemindersBridge()
+        var stateAccess = bridge.accessState()
+        if stateAccess == .notDetermined {
+            _ = await bridge.requestAccess()
+            stateAccess = bridge.accessState()
+        }
+        guard stateAccess == .authorized else {
+            throw LCCError.invalidData("Reminders access not authorized (\(stateAccess.rawValue)). Grant access in System Settings -> Privacy & Security -> Reminders.")
+        }
+
+        let action = opts.subArgs.first?.lowercased() ?? "list"
+        switch action {
+        case "add":
+            let title = opts.subArgs.dropFirst().joined(separator: " ")
+            let dueDate = opts.dueDateKey.flatMap { StateStore.parseDateKey($0) }
+            let created = try bridge.createReminder(
+                title: title,
+                listName: opts.listName,
+                dueDate: dueDate,
+                includeTime: false
+            )
+            if opts.json {
+                try emitJSON(created)
+            } else {
+                print("Created reminder [\(created.listName)]: \(created.title)")
+            }
+        case "done":
+            guard opts.subArgs.count >= 2 else {
+                throw LCCError.invalidData("Usage: life-cc reminders done <identifier>")
+            }
+            try bridge.completeReminder(identifier: opts.subArgs[1])
+            print("Completed reminder \(opts.subArgs[1])")
+        case "delete-list":
+            let name = opts.subArgs.dropFirst().joined(separator: " ")
+            guard !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                throw LCCError.invalidData("Usage: life-cc reminders delete-list <name>")
+            }
+            let deleted = try await bridge.deleteEmptyList(named: name)
+            print(deleted ? "Deleted empty list '\(name)'" : "List '\(name)' not found")
+        case "lists":
+            let all = await bridge.fetchAllIncompleteReminders()
+            let divisions = RemindersBridge.groupByList(all, availableListNames: bridge.availableListNames())
+            if opts.json {
+                try emitJSON(divisions)
+            } else {
+                for div in divisions {
+                    print("\(div.title) (\(div.items.count)):")
+                    for r in div.items {
+                        print("  - [\(r.id)] \(r.title)")
+                    }
+                }
+            }
+        default:
+            if opts.byList {
+                let all = await bridge.fetchAllIncompleteReminders()
+                let divisions = RemindersBridge.groupByList(all, availableListNames: bridge.availableListNames())
+                if opts.json {
+                    try emitJSON(divisions)
+                } else {
+                    for div in divisions {
+                        print("\(div.title) (\(div.items.count)):")
+                        for r in div.items {
+                            print("  - [\(r.id)] \(r.title)")
+                        }
+                    }
+                }
+            } else {
+                let items = await bridge.fetchOpenReminders()
+                if opts.json {
+                    try emitJSON(items)
+                } else {
+                    let bands = RemindersBridge.groupByUrgency(items)
+                    if bands.isEmpty {
+                        print("No open reminders in range.")
+                    } else {
+                        for band in bands {
+                            print("\(band.kind.title):")
+                            for r in band.items {
+                                print("  - [\(r.id)] \(r.title) (\(r.detailLabel()))")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+    case "export-daily":
+        let targetDate = opts.dateKey.flatMap { StateStore.parseDateKey($0) } ?? Date()
+        let engine = try? TideEngine.loadDefault()
+        let tide = engine?.tide(at: targetDate)
+        let wind: WindCurrent? = opts.offline ? nil : (try? await WeatherService().fetchCurrentWind(
+            lat: store.state.settings.lat,
+            lon: store.state.settings.lon
+        ))
+        let verdict = ConditionsAndNudgeEngine.evaluateConditions(settings: store.state.settings, wind: wind, tide: tide)
+        let vaultURL = opts.vaultPath.map { URL(fileURLWithPath: $0) }
+        let res = try ObsidianDailyExporter.exportDay(
+            state: store.state,
+            verdict: verdict,
+            wind: wind,
+            tide: tide,
+            date: targetDate,
+            vaultURL: vaultURL,
+            dryRun: opts.dryRun
+        )
+        if opts.json {
+            struct ExportPayload: Encodable {
+                let path: String
+                let wrote: Bool
+                let sectionMarkdown: String
+            }
+            try emitJSON(ExportPayload(path: res.url.path, wrote: res.wrote, sectionMarkdown: res.sectionMarkdown))
+        } else {
+            print(res.sectionMarkdown)
+            print(res.wrote ? "\n[+] Exported to \(res.url.path)" : "\n[dry run] Would write to \(res.url.path)")
         }
 
     case "tide":
         let engine = try TideEngine.loadDefault()
-        let targetDate = opts.dateKey ?? StateStore.dateKey()
-        let current = engine.tide()
-        let next4 = engine.nextExtremes(count: 4)
-        let dayEvents = engine.events(on: targetDate)
+        let targetDateKey = opts.dateKey ?? StateStore.dateKey()
+        let targetDate = opts.dateKey.flatMap { StateStore.parseDateKey($0) } ?? Date()
+        let current = engine.tide(at: targetDate)
+        let next4 = engine.nextExtremes(after: targetDate, count: 4)
+        let dayEvents = engine.events(on: targetDateKey)
 
         if opts.json {
             struct TideOut: Encodable {
                 let currentHeightM: Double?
                 let currentTrend: String?
+                let isEstimated: Bool
                 let dateKey: String
                 let dayEvents: [TideEvent]
                 let nextExtremes: [TideEvent]
@@ -223,17 +443,21 @@ private func runCLI() async throws {
             try emitJSON(TideOut(
                 currentHeightM: current.map { ($0.height * 100).rounded() / 100 },
                 currentTrend: current?.trend.rawValue,
-                dateKey: targetDate,
+                isEstimated: current?.isEstimated ?? false,
+                dateKey: targetDateKey,
                 dayEvents: dayEvents,
                 nextExtremes: next4
             ))
         } else {
             if let current {
-                print("Porto de Cabedelo (DNPVN 2026): \(current.formattedHeight) \(current.trend.label) \(current.trend.arrow)")
+                let est = current.isEstimated ? " [EST post-2026]" : ""
+                print("Porto de Cabedelo (DNPVN): \(current.formattedHeight) \(current.trend.label) \(current.trend.arrow)\(est)")
             }
-            print("Events on \(targetDate):")
-            for ev in dayEvents {
-                print("  - \(ev.iso.suffix(5))  \(ev.type == "H" ? "High" : "Low ")  \(String(format: "%.2f", ev.height))m")
+            if !dayEvents.isEmpty {
+                print("Events on \(targetDateKey):")
+                for ev in dayEvents {
+                    print("  - \(ev.iso.suffix(5))  \(ev.type == "H" ? "High" : "Low ")  \(String(format: "%.2f", ev.height))m")
+                }
             }
             print("Next extremes:")
             for ev in next4 {

@@ -1,19 +1,21 @@
 import AppKit
+import GMTBrandKit
 import LifeCommandCenterCore
 import SwiftUI
 
 @main
 struct LifeCommandCenterApp: App {
-    @State private var model = LCCAppModel()
+    @State private var model = LCCAppModel.shared
 
     init() {
         NSApplication.shared.setActivationPolicy(.regular)
     }
 
     var body: some Scene {
-        WindowGroup("Life Command Center") {
+        WindowGroup("Life Command Center", id: "main") {
             MainContentView(model: model)
                 .frame(minWidth: 1080, minHeight: 720)
+                .companyBrandWatermark()
                 .onAppear {
                     model.start()
                 }
@@ -21,12 +23,21 @@ struct LifeCommandCenterApp: App {
         .commands {
             CommandGroup(replacing: .newItem) {}
             CommandMenu("Command Center") {
-                Button("Refresh Wind, Tide & Calendar") {
+                Button("Refresh Wind, Tide, Calendar & Reminders") {
                     model.reloadDerivedState()
                     model.refreshCalendar()
-                    Task { await model.refreshWeather() }
+                    model.refreshPulse()
+                    Task {
+                        await model.refreshReminders()
+                        await model.refreshWeather()
+                    }
                 }
                 .keyboardShortcut("r", modifiers: .command)
+
+                Button("Export Today to Obsidian") {
+                    _ = model.exportTodayToObsidian()
+                }
+                .keyboardShortcut("e", modifiers: [.command, .shift])
 
                 Button("Settings…") {
                     model.showingSettings = true
@@ -34,6 +45,14 @@ struct LifeCommandCenterApp: App {
                 .keyboardShortcut(",", modifiers: .command)
             }
         }
+
+        MenuBarExtra {
+            LCCMenuBarView(model: model)
+        } label: {
+            Text(model.menuBarLabel)
+                .monospacedDigit()
+        }
+        .menuBarExtraStyle(.window)
     }
 }
 
@@ -85,7 +104,11 @@ private struct MainContentView: View {
                     Button {
                         model.reloadDerivedState()
                         model.refreshCalendar()
-                        Task { await model.refreshWeather() }
+                        model.refreshPulse()
+                        Task {
+                            await model.refreshReminders()
+                            await model.refreshWeather()
+                        }
                     } label: {
                         Label("Refresh", systemImage: "arrow.clockwise")
                     }
@@ -137,6 +160,7 @@ private struct SettingsSheetView: View {
                         Text(status.label).tag(status)
                     }
                 }
+                Toggle("Notify when GO KITE opens", isOn: $draft.enableKiteNotifications)
             }
             .formStyle(.grouped)
 
@@ -148,6 +172,6 @@ private struct SettingsSheetView: View {
             }
         }
         .padding(20)
-        .frame(width: 440, height: 390)
+        .frame(width: 440, height: 430)
     }
 }

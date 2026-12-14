@@ -12,28 +12,77 @@ public struct TideEngine: Sendable {
         public let timestampMs: Double
     }
 
+    /// 57 * M2 lunar semidiurnal period (~29.4989 days) aligns both semidiurnal phase and spring-neap cycle.
+    public static let harmonicFallbackCycleMs: Double = 57.0 * 12.4206012 * 3600.0 * 1000.0
+
     public static let fortalezaTimeZone = TimeZone(identifier: "America/Fortaleza") ?? TimeZone(secondsFromGMT: -3 * 3600)!
 
     public let events: [IndexedEvent]
 
     public init(events: [TideEvent]) {
+        var seenISO = Set<String>()
         let indexed = events.compactMap { ev -> IndexedEvent? in
-            guard let ms = TideEngine.isoToMs(ev.iso) else { return nil }
+            guard seenISO.insert(ev.iso).inserted,
+                  let ms = TideEngine.isoToMs(ev.iso) else { return nil }
             return IndexedEvent(event: ev, timestampMs: ms)
         }.sorted { $0.timestampMs < $1.timestampMs }
         self.events = indexed
+    }
+
+    public var coverageEndDate: Date? {
+        events.last.map { Date(timeIntervalSince1970: $0.timestampMs / 1000.0) }
+    }
+
+    public func isWithinCoverage(at date: Date = Date()) -> Bool {
+        guard let first = events.first, let last = events.last else { return false }
+        let ms = date.timeIntervalSince1970 * 1000.0
+        return ms >= first.timestampMs && ms <= last.timestampMs
     }
 
     public static func loadDefault(explicitURL: URL? = nil) throws -> TideEngine {
         guard let url = resolveTideJSONURL(explicitURL: explicitURL) else {
             throw LCCError.missingResource("Could not locate tides2026.json in app resources or repo")
         }
-        let data = try Data(contentsOf: url)
-        let payload = try JSONDecoder().decode(TidePayload.self, from: data)
-        guard !payload.events.isEmpty else {
+        var combinedEvents: [TideEvent] = []
+        let urlsToLoad: [URL]
+        if explicitURL != nil {
+            urlsToLoad = [url]
+        } else {
+            urlsToLoad = resolveAllYearTideURLs(primaryURL: url)
+        }
+
+        for fileURL in urlsToLoad {
+            let data = try Data(contentsOf: fileURL)
+            let payload = try JSONDecoder().decode(TidePayload.self, from: data)
+            combinedEvents.append(contentsOf: payload.events)
+        }
+
+        guard !combinedEvents.isEmpty else {
             throw LCCError.invalidData("tides2026.json contains zero tide events")
         }
-        return TideEngine(events: payload.events)
+        return TideEngine(events: combinedEvents)
+    }
+
+    private static func resolveAllYearTideURLs(primaryURL: URL) -> [URL] {
+        let fm = FileManager.default
+        let dir = primaryURL.deletingLastPathComponent()
+        var urls: [URL] = [primaryURL]
+        for year in 2027...2035 {
+            let sibling = dir.appendingPathComponent("tides\(year).json")
+            if fm.fileExists(atPath: sibling.path) {
+                urls.append(sibling)
+            }
+        }
+        if let envDir = ProcessInfo.processInfo.environment["LCC_TIDES_DIR"], !envDir.isEmpty {
+            let extraDir = URL(fileURLWithPath: envDir, isDirectory: true)
+            for year in 2026...2035 {
+                let candidate = extraDir.appendingPathComponent("tides\(year).json")
+                if fm.fileExists(atPath: candidate.path), !urls.contains(candidate) {
+                    urls.append(candidate)
+                }
+            }
+        }
+        return urls
     }
 
     /// Safe multi-path resolution that never invokes fatal Bundle.module on copied standalone CLI binaries.
@@ -127,6 +176,15 @@ public struct TideEngine: Sendable {
         return Double(utcSeconds) * 1000.0
     }
 
+    /// Formats epoch ms into `"YYYY-MM-DDTHH:MM"` in `America/Fortaleza` (UTC-3).
+    public static func msToISO(_ ms: Double) -> String {
+        let fmt = DateFormatter()
+        fmt.timeZone = fortalezaTimeZone
+        fmt.locale = Locale(identifier: "en_US_POSIX")
+        fmt.dateFormat = "yyyy-MM-dd'T'HH:mm"
+        return fmt.string(from: Date(timeIntervalSince1970: ms / 1000.0))
+    }
+
     public static func cosineInterp(h1: Double, h2: Double, fraction: Double) -> Double {
         let clamped = max(0.0, min(1.0, fraction))
         let mu = (1.0 - cos(Double.pi * clamped)) / 2.0
@@ -152,25 +210,36 @@ public struct TideEngine: Sendable {
     public func tide(at date: Date = Date()) -> TideReading? {
         guard !events.isEmpty else { return nil }
         let targetMs = date.timeIntervalSince1970 * 1000.0
+        if let last = events.last, targetMs > last.timestampMs, events.count >= 2 {
+            return projectedTide(atMs: targetMs)
+        }
+        return exactTide(atMs: targetMs, shiftMs: 0, isEstimated: false)
+    }
+
+    private func exactTide(atMs targetMs: Double, shiftMs: Double, isEstimated: Bool) -> TideReading? {
         let idx = bisectRight(targetMs: targetMs)
         if idx < 0 {
+            let first = shiftedEvent(events[0], byMs: shiftMs)
             return TideReading(
-                height: events[0].event.height,
+                height: first.height,
                 trend: .unknown,
                 prev: nil,
-                next: events[0].event,
-                fraction: 0
+                next: first,
+                fraction: 0,
+                isEstimated: isEstimated
             )
         }
 
         let prev = events[idx]
         guard idx + 1 < events.count else {
+            let shiftedPrev = shiftedEvent(prev, byMs: shiftMs)
             return TideReading(
-                height: prev.event.height,
+                height: shiftedPrev.height,
                 trend: .unknown,
-                prev: prev.event,
+                prev: shiftedPrev,
                 next: nil,
-                fraction: 1
+                fraction: 1,
+                isEstimated: isEstimated
             )
         }
 
@@ -193,19 +262,72 @@ public struct TideEngine: Sendable {
         return TideReading(
             height: height,
             trend: trend,
-            prev: prev.event,
-            next: next.event,
-            fraction: frac
+            prev: shiftedEvent(prev, byMs: shiftMs),
+            next: shiftedEvent(next, byMs: shiftMs),
+            fraction: frac,
+            isEstimated: isEstimated
+        )
+    }
+
+    private func projectedTide(atMs targetMs: Double) -> TideReading? {
+        guard let last = events.last, let first = events.first else { return nil }
+        let cycle = Self.harmonicFallbackCycleMs
+        // Ensure shifted timestamp lands within [first.timestampMs, last.timestampMs]
+        let delta = targetMs - last.timestampMs
+        let k = floor(delta / cycle) + 1.0
+        let shiftMs = k * cycle
+        var mappedMs = targetMs - shiftMs
+        if mappedMs < first.timestampMs {
+            // Table shorter than 1 synodic cycle (e.g. small unit test fixture): wrap inside available span
+            let span = max(1.0, last.timestampMs - first.timestampMs)
+            let steps = floor((targetMs - first.timestampMs) / span)
+            let localShift = steps * span
+            mappedMs = targetMs - localShift
+            return exactTide(atMs: mappedMs, shiftMs: localShift, isEstimated: true)
+        }
+        return exactTide(atMs: mappedMs, shiftMs: shiftMs, isEstimated: true)
+    }
+
+    private func shiftedEvent(_ indexed: IndexedEvent, byMs shiftMs: Double) -> TideEvent {
+        guard shiftMs != 0 else { return indexed.event }
+        return TideEvent(
+            iso: Self.msToISO(indexed.timestampMs + shiftMs),
+            height: indexed.event.height,
+            type: indexed.event.type
         )
     }
 
     public func nextExtremes(after date: Date = Date(), count: Int = 4) -> [TideEvent] {
         guard !events.isEmpty, count > 0 else { return [] }
-        let idx = bisectRight(targetMs: date.timeIntervalSince1970 * 1000.0)
+        let targetMs = date.timeIntervalSince1970 * 1000.0
+        var results: [TideEvent] = []
+        let idx = bisectRight(targetMs: targetMs)
         let start = max(0, idx + 1)
-        let end = min(events.count, start + count)
-        guard start < end else { return [] }
-        return events[start..<end].map(\.event)
+        if start < events.count {
+            let end = min(events.count, start + count)
+            results.append(contentsOf: events[start..<end].map(\.event))
+        }
+
+        if results.count < count, let last = events.last, let first = events.first {
+            let cycle = Self.harmonicFallbackCycleMs
+            let tableSpan = max(1.0, last.timestampMs - first.timestampMs)
+            let effectiveCycle = tableSpan >= cycle ? cycle : tableSpan
+            var k = 1.0
+            let maxCycles = 24
+            while results.count < count && Int(k) <= maxCycles {
+                let shiftMs = k * effectiveCycle
+                let windowStartMs = last.timestampMs - effectiveCycle
+                for indexed in events where indexed.timestampMs > windowStartMs {
+                    let projectedMs = indexed.timestampMs + shiftMs
+                    if projectedMs > targetMs {
+                        results.append(shiftedEvent(indexed, byMs: shiftMs))
+                        if results.count >= count { break }
+                    }
+                }
+                k += 1.0
+            }
+        }
+        return results
     }
 
     public func events(on dateKey: String) -> [TideEvent] {

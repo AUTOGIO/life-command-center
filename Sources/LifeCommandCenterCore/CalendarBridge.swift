@@ -9,9 +9,11 @@ public final class CalendarBridge: @unchecked Sendable {
         case denied
     }
 
-    private let store = EKEventStore()
+    public let store: EKEventStore
 
-    public init() {}
+    public init(store: EKEventStore = EKEventStore()) {
+        self.store = store
+    }
 
     public func accessState() -> AccessState {
         let status = EKEventStore.authorizationStatus(for: .event)
@@ -56,5 +58,18 @@ public final class CalendarBridge: @unchecked Sendable {
                     isAllDay: ev.isAllDay
                 )
             }
+    }
+
+    public func createEvent(title: String, startDate: Date, endDate: Date, notes: String? = nil) throws {
+        guard accessState() == .authorized else {
+            throw LCCError.invalidData("Calendar access is not authorized")
+        }
+        let event = EKEvent(eventStore: store)
+        event.title = title
+        event.startDate = startDate
+        event.endDate = endDate
+        event.notes = notes
+        event.calendar = store.defaultCalendarForNewEvents
+        try store.save(event, span: .thisEvent, commit: true)
     }
 }

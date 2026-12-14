@@ -123,6 +123,8 @@ public enum ConditionsAndNudgeEngine {
         at date: Date = Date(),
         state: LCCState,
         verdict: ConditionsVerdict?,
+        pulse: PulseSnapshotSummary? = nil,
+        overdueReminderCount: Int = 0,
         timeZone: TimeZone = TideEngine.fortalezaTimeZone
     ) -> NudgeItem {
         var cal = Calendar(identifier: .gregorian)
@@ -172,6 +174,9 @@ public enum ConditionsAndNudgeEngine {
             if let active = state.activeSession {
                 message = "Deep work in progress: \(active.projectName)"
                 tags.append("⏱ Session active")
+            } else if let pulse, pulse.attentionCount > 0, let firstDirty = pulse.attentionRepos.first {
+                message = "AI project time. \(firstDirty.name) has \(firstDirty.changes) pending change(s)."
+                tags.append("🔧 \(pulse.attentionCount) repos dirty")
             } else {
                 let top = state.projects.sorted { $0.priority.rank < $1.priority.rank }.first
                 message = top.map { "AI project time. Top priority: \($0.name)" }
@@ -195,6 +200,80 @@ public enum ConditionsAndNudgeEngine {
                 : "Early morning. Give yourself until 07:00."
         }
 
+        if overdueReminderCount > 0 {
+            tags.append("🔔 \(overdueReminderCount) overdue")
+        }
+
         return NudgeItem(icon: icon, message: message, tags: tags)
+    }
+
+    /// Scans a 48-hour forecast during daylight hours and returns contiguous windows where wind, gusts, and tide align.
+    public static func findKiteWindows(
+        settings: LCCSettings,
+        forecast: [WindHourlyPoint],
+        tideEngine: TideEngine?,
+        daylightStartHour: Int = 6,
+        daylightEndHour: Int = 18,
+        timeZone: TimeZone = TideEngine.fortalezaTimeZone
+    ) -> [KiteWindow] {
+        guard !forecast.isEmpty else { return [] }
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = timeZone
+
+        struct PassingHour {
+            let point: WindHourlyPoint
+            let tideHeight: Double
+        }
+
+        let sorted = forecast.sorted { $0.timestamp < $1.timestamp }
+        var passing: [PassingHour] = []
+
+        for pt in sorted {
+            let hour = cal.component(.hour, from: pt.timestamp)
+            guard hour >= daylightStartHour && hour < daylightEndHour else { continue }
+            guard pt.speedKt >= settings.minWindKt, pt.gustsKt <= settings.maxGustsKt else { continue }
+            let tideHeight = tideEngine?.tide(at: pt.timestamp)?.height ?? 0.0
+            if tideEngine != nil && tideHeight > settings.maxTideM {
+                continue
+            }
+            passing.append(PassingHour(point: pt, tideHeight: tideHeight))
+        }
+
+        guard !passing.isEmpty else { return [] }
+
+        var groups: [[PassingHour]] = []
+        var current: [PassingHour] = [passing[0]]
+        for item in passing.dropFirst() {
+            if let last = current.last,
+               item.point.timestamp.timeIntervalSince(last.point.timestamp) <= 90 * 60 {
+                current.append(item)
+            } else {
+                groups.append(current)
+                current = [item]
+            }
+        }
+        groups.append(current)
+
+        return groups.compactMap { group -> KiteWindow? in
+            guard let first = group.first, let last = group.last else { return nil }
+            let winds = group.map(\.point.speedKt)
+            let gusts = group.map(\.point.gustsKt)
+            let tides = group.map(\.tideHeight)
+            let dirs = group.map { WeatherService.windDirectionLabel($0.point.directionDeg) }
+            let dirCounts = Dictionary(grouping: dirs, by: { $0 }).mapValues(\.count)
+            let dominantDir = dirCounts.max(by: { $0.value < $1.value })?.key ?? "E"
+
+            return KiteWindow(
+                start: first.point.timestamp,
+                end: last.point.timestamp.addingTimeInterval(3600),
+                minWindKt: winds.min() ?? first.point.speedKt,
+                maxWindKt: winds.max() ?? first.point.speedKt,
+                maxGustKt: gusts.max() ?? first.point.gustsKt,
+                directionLabel: dominantDir,
+                minTideM: tides.min() ?? 0.0,
+                maxTideM: tides.max() ?? 0.0,
+                hourCount: group.count
+            )
+        }
     }
 }

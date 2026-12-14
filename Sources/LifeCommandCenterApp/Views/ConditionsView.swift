@@ -49,7 +49,10 @@ struct ConditionsView: View {
                     MetricBox(
                         title: "Tide Level",
                         value: model.tideReading.map { "\($0.formattedHeight) \($0.trend.arrow)" } ?? "—",
-                        subtitle: model.tideReading?.trend.label ?? "DNPVN",
+                        subtitle: {
+                            let base = model.tideReading?.trend.label ?? "DNPVN"
+                            return (model.tideReading?.isEstimated == true) ? "\(base) · EST (post-2026)" : base
+                        }(),
                         ok: model.verdict.tideOk
                     )
                     MetricBox(
@@ -113,6 +116,13 @@ struct ConditionsView: View {
                         .frame(height: 210)
                     } else {
                         Chart {
+                            ForEach(model.kiteWindows) { w in
+                                RectangleMark(
+                                    xStart: .value("Start", w.start),
+                                    xEnd: .value("End", w.end)
+                                )
+                                .foregroundStyle(.green.opacity(0.14))
+                            }
                             ForEach(model.forecast48h) { pt in
                                 LineMark(
                                     x: .value("Hour", pt.timestamp),
@@ -139,6 +149,48 @@ struct ConditionsView: View {
                         ])
                         .frame(height: 220)
                         .padding(.top, 8)
+                    }
+                }
+
+                GroupBox("Next 48h Daylight Kite Windows") {
+                    if model.kiteWindows.isEmpty {
+                        Text(model.forecast48h.isEmpty
+                             ? "Refresh forecast to detect upcoming kite windows."
+                             : "No qualifying daylight kite windows meet your thresholds in the next 48 hours.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.vertical, 6)
+                    } else {
+                        VStack(alignment: .leading, spacing: 8) {
+                            ForEach(model.kiteWindows) { window in
+                                HStack(spacing: 12) {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text("\(window.start.formatted(date: .abbreviated, time: .shortened)) – \(window.end.formatted(date: .omitted, time: .shortened))")
+                                            .font(.callout.weight(.semibold))
+                                        Text("\(Int(window.minWindKt.rounded()))–\(Int(window.maxWindKt.rounded())) kt \(window.directionLabel) · Gusts ≤ \(Int(window.maxGustKt.rounded())) kt · Tide \(String(format: "%.2f", window.minTideM))–\(String(format: "%.2f", window.maxTideM))m")
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    Spacer()
+                                    Button("Remind") {
+                                        model.scheduleKiteWindowInReminders(window)
+                                    }
+                                    .buttonStyle(.bordered)
+                                    .controlSize(.small)
+
+                                    Button("Calendar") {
+                                        model.scheduleKiteWindowInCalendar(window)
+                                    }
+                                    .buttonStyle(.borderedProminent)
+                                    .controlSize(.small)
+                                }
+                                .padding(8)
+                                .background(Color.green.opacity(0.08))
+                                .clipShape(RoundedRectangle(cornerRadius: 8))
+                            }
+                        }
+                        .padding(.vertical, 4)
                     }
                 }
             }

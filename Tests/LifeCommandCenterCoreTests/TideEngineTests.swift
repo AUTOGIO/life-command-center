@@ -40,4 +40,25 @@ final class TideEngineTests: XCTestCase {
         let curve = engine.dailyCurve(on: "2026-06-15", stepMinutes: 30)
         XCTAssertEqual(curve.count, 49)
     }
+
+    func testPost2026TideFallbackEstimatesAndExtremesContinueSmoothly() throws {
+        let engine = try TideEngine.loadDefault(explicitURL: tideJSONURL)
+        let jan2027Ms = try XCTUnwrap(TideEngine.isoToMs("2027-01-05T12:00"))
+        let jan2027 = Date(timeIntervalSince1970: jan2027Ms / 1000.0)
+
+        XCTAssertFalse(engine.isWithinCoverage(at: jan2027))
+
+        let reading = try XCTUnwrap(engine.tide(at: jan2027))
+        XCTAssertTrue(reading.isEstimated)
+        XCTAssertNotEqual(reading.trend, .unknown)
+        XCTAssertGreaterThan(reading.height, -0.5)
+        XCTAssertLessThan(reading.height, 3.0)
+
+        let next4 = engine.nextExtremes(after: jan2027, count: 4)
+        XCTAssertEqual(next4.count, 4)
+        XCTAssertTrue(next4[0].iso.hasPrefix("2027-01-"))
+
+        let curve2027 = engine.dailyCurve(on: "2027-01-05", stepMinutes: 60)
+        XCTAssertEqual(curve2027.count, 25)
+    }
 }

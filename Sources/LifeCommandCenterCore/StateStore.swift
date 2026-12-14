@@ -189,16 +189,35 @@ public final class StateStore: @unchecked Sendable {
     // MARK: - AI Projects & Sessions
 
     @discardableResult
-    public func addProject(name: String, priority: ProjectPriority) throws -> AIProject {
+    public func addProject(name: String, priority: ProjectPriority, sourceRepo: String? = nil) throws -> AIProject {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
             throw LCCError.invalidData("Project name cannot be empty")
         }
-        let project = AIProject(id: state.nextProjectId, name: trimmed, priority: priority)
+        let project = AIProject(id: state.nextProjectId, name: trimmed, priority: priority, sourceRepo: sourceRepo)
         state.nextProjectId += 1
         state.projects.append(project)
         try save()
         return project
+    }
+
+    @discardableResult
+    public func startOrLinkPulseRepoSession(repoName: String, priority: ProjectPriority = .medium, at now: Date = Date()) throws -> AIProject {
+        let trimmed = repoName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            throw LCCError.invalidData("Repository name cannot be empty")
+        }
+        let target: AIProject
+        if let existing = state.projects.first(where: {
+            $0.sourceRepo?.caseInsensitiveCompare(trimmed) == .orderedSame ||
+            $0.name.caseInsensitiveCompare(trimmed) == .orderedSame
+        }) {
+            target = existing
+        } else {
+            target = try addProject(name: trimmed, priority: priority, sourceRepo: trimmed)
+        }
+        try startSession(projectId: target.id, at: now)
+        return target
     }
 
     public func removeProject(id: Int) throws {

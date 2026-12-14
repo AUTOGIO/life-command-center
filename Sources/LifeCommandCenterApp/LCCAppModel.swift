@@ -1,7 +1,15 @@
 import AppKit
+import EventKit
 import Foundation
 import LifeCommandCenterCore
 import Observation
+
+enum RemindersDisplayMode: String, CaseIterable, Identifiable {
+    case byList = "By List"
+    case byUrgency = "By Date"
+
+    var id: String { rawValue }
+}
 
 enum LCCSidebarTab: String, CaseIterable, Identifiable {
     case today = "Today"
@@ -24,12 +32,15 @@ enum LCCSidebarTab: String, CaseIterable, Identifiable {
 @Observable
 @MainActor
 final class LCCAppModel {
+    static let shared = LCCAppModel()
+
     var selectedTab: LCCSidebarTab = .today
     var showingSettings: Bool = false
     var now: Date = Date()
 
     var currentWind: WindCurrent?
     var forecast48h: [WindHourlyPoint] = []
+    var kiteWindows: [KiteWindow] = []
     var tideReading: TideReading?
     var nextExtremes: [TideEvent] = []
     var todayTideCurve: [TidePoint] = []
@@ -44,8 +55,23 @@ final class LCCAppModel {
     var weekSummary: WeekSummaryReport?
     var nudge: NudgeItem = NudgeItem(icon: "☀️", message: "Loading Life Command Center…", tags: [])
     var currentBlockIdx: Int = -1
+
     var calendarEvents: [CalendarEventItem] = []
     var calendarAccess: CalendarBridge.AccessState = .notDetermined
+
+    var remindersDisplayMode: RemindersDisplayMode = .byList
+    var allIncompleteReminders: [ReminderItem] = []
+    var reminderListDivisions: [ReminderListDivision] = []
+    var showEmptySecondaryLists: Bool = false
+    var expandedListIDs: Set<String> = []
+    var reminderBands: [ReminderBand] = []
+    var reminderAccess: RemindersBridge.AccessState = .notDetermined
+    var reminderLists: [String] = []
+    var newReminderTitle: String = ""
+    var newReminderList: String = ""
+    var newReminderDueToday: Bool = false
+
+    var pulseSummary: PulseSnapshotSummary?
     var installedApps: [InstalledAppItem] = []
 
     var notesText: String = ""
@@ -53,44 +79,101 @@ final class LCCAppModel {
     var newProjectName: String = ""
     var newProjectPriority: ProjectPriority = .medium
     var weatherError: String?
+    var statusBannerMessage: String?
     var isRefreshingWeather: Bool = false
 
     let store: StateStore
     private let tideEngine: TideEngine?
     private let weatherService = WeatherService()
-    private let calendarBridge = CalendarBridge()
-    private var timer: Timer?
+    private let eventStore: EKEventStore
+    private let calendarBridge: CalendarBridge
+    private let remindersBridge: RemindersBridge
+
+    private var lastCurveDateKey: String?
+    private var slowTimer: Timer?
+    private var sessionTimer: Timer?
+    private var observers: [NSObjectProtocol] = []
+    private var started = false
 
     var settings: LCCSettings { store.state.settings }
     var projects: [AIProject] { store.state.projects }
     var activeSession: ActiveSession? { store.state.activeSession }
 
+    var openRemindersCount: Int {
+        allIncompleteReminders.count
+    }
+
+    var overdueRemindersCount: Int {
+        reminderBands.first(where: { $0.kind == .overdue })?.items.count ?? 0
+    }
+
+    var menuBarLabel: String {
+        if let active = store.state.activeSession {
+            return "⏱ \(activeSessionElapsedString()) · \(active.projectName)"
+        }
+        if let wind = currentWind {
+            let icon = verdict.state == .go ? "🪁" : "🏋️"
+            let tideStr = tideReading.map { " · \($0.formattedHeight)" } ?? ""
+            return "\(icon) \(Int(wind.speedKt.rounded()))kt\(tideStr)"
+        }
+        if let tideReading {
+            return "🌊 \(tideReading.formattedHeight)"
+        }
+        return "LIFE_OS"
+    }
+
     init(store: StateStore = StateStore()) {
         self.store = store
         self.tideEngine = try? TideEngine.loadDefault()
+        let sharedStore = EKEventStore()
+        self.eventStore = sharedStore
+        self.calendarBridge = CalendarBridge(store: sharedStore)
+        self.remindersBridge = RemindersBridge(store: sharedStore)
         reloadDerivedState()
     }
 
     func start() {
+        guard !started else { return }
+        started = true
+
         reloadDerivedState()
         refreshCalendar()
+        refreshPulse()
         installedApps = NativeAppsBridge.scanInstalled()
-        Task { await refreshWeather() }
+        Task {
+            await refreshReminders()
+            await refreshWeather()
+        }
 
-        timer?.invalidate()
-        timer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
+        observers = [
+            NotificationCenter.default.addObserver(forName: .EKEventStoreChanged, object: nil, queue: .main) { [weak self] _ in
+                Task { @MainActor in
+                    self?.refreshCalendar()
+                    await self?.refreshReminders()
+                }
+            },
+            NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+                Task { @MainActor in
+                    self?.refreshCalendar()
+                    self?.refreshPulse()
+                    self?.installedApps = NativeAppsBridge.scanInstalled()
+                    await self?.refreshReminders()
+                }
+            }
+        ]
+
+        slowTimer?.invalidate()
+        slowTimer = Timer.scheduledTimer(withTimeInterval: 60.0, repeats: true) { [weak self] _ in
             Task { @MainActor in
                 guard let self else { return }
                 self.now = Date()
                 self.updateTideOnly()
                 self.currentBlockIdx = ConditionsAndNudgeEngine.currentBlockIndex(at: self.now)
-                self.nudge = ConditionsAndNudgeEngine.buildNudge(
-                    at: self.now,
-                    state: self.store.state,
-                    verdict: self.verdict
-                )
+                self.refreshPulse()
+                self.updateNudge()
             }
         }
+        syncSessionTimer()
     }
 
     func reloadDerivedState() {
@@ -104,7 +187,34 @@ final class LCCAppModel {
         weekSummary = store.buildWeekSummary(endingOn: current)
         currentBlockIdx = ConditionsAndNudgeEngine.currentBlockIndex(at: current)
         updateTideOnly()
-        nudge = ConditionsAndNudgeEngine.buildNudge(at: current, state: store.state, verdict: verdict)
+        updateKiteWindows()
+        updateNudge()
+        syncSessionTimer()
+    }
+
+    private func syncSessionTimer() {
+        if store.state.activeSession != nil {
+            if sessionTimer == nil {
+                sessionTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
+                    Task { @MainActor in
+                        self?.now = Date()
+                    }
+                }
+            }
+        } else {
+            sessionTimer?.invalidate()
+            sessionTimer = nil
+        }
+    }
+
+    private func updateNudge() {
+        nudge = ConditionsAndNudgeEngine.buildNudge(
+            at: now,
+            state: store.state,
+            verdict: verdict,
+            pulse: pulseSummary,
+            overdueReminderCount: overdueRemindersCount
+        )
     }
 
     func updateTideOnly() {
@@ -112,13 +222,22 @@ final class LCCAppModel {
         let dateKey = StateStore.dateKey(for: now)
         tideReading = tideEngine.tide(at: now)
         nextExtremes = tideEngine.nextExtremes(after: now, count: 4)
-        if todayTideCurve.isEmpty {
+        if lastCurveDateKey != dateKey || todayTideCurve.isEmpty {
             todayTideCurve = tideEngine.dailyCurve(on: dateKey, stepMinutes: 30)
+            lastCurveDateKey = dateKey
         }
         verdict = ConditionsAndNudgeEngine.evaluateConditions(
             settings: store.state.settings,
             wind: currentWind,
             tide: tideReading
+        )
+    }
+
+    private func updateKiteWindows() {
+        kiteWindows = ConditionsAndNudgeEngine.findKiteWindows(
+            settings: store.state.settings,
+            forecast: forecast48h,
+            tideEngine: tideEngine
         )
     }
 
@@ -143,7 +262,14 @@ final class LCCAppModel {
                 wind: wind,
                 tide: tideReading
             )
-            self.nudge = ConditionsAndNudgeEngine.buildNudge(at: now, state: store.state, verdict: verdict)
+            self.updateKiteWindows()
+            self.updateNudge()
+            NotificationManager.shared.notifyKiteGoIfNeeded(
+                verdict: verdict,
+                wind: wind,
+                tide: tideReading,
+                enabled: store.state.settings.enableKiteNotifications
+            )
         } catch {
             self.weatherError = error.localizedDescription
         }
@@ -163,6 +289,196 @@ final class LCCAppModel {
             if granted {
                 calendarEvents = calendarBridge.fetchTodayEvents(at: now)
             }
+        }
+    }
+
+    func refreshReminders() async {
+        reminderAccess = remindersBridge.accessState()
+        if reminderAccess == .authorized {
+            let allItems = await remindersBridge.fetchAllIncompleteReminders()
+            allIncompleteReminders = allItems
+            reminderLists = remindersBridge.availableListNames()
+            recomputeReminderDivisions()
+
+            let windowed = RemindersBridge.filterForUrgencyWindow(allItems, dayRange: 5, at: now)
+            reminderBands = RemindersBridge.groupByUrgency(windowed, at: now)
+
+            if newReminderList.isEmpty {
+                newReminderList = reminderLists.first(where: {
+                    RemindersBridge.normalizeListName($0) == "to do"
+                }) ?? reminderLists.first ?? ""
+            }
+        } else {
+            allIncompleteReminders = []
+            reminderListDivisions = []
+            reminderBands = []
+            reminderLists = []
+        }
+        updateNudge()
+    }
+
+    func recomputeReminderDivisions() {
+        reminderListDivisions = RemindersBridge.groupByList(
+            allIncompleteReminders,
+            availableListNames: reminderLists,
+            includeEmptySecondaryLists: showEmptySecondaryLists
+        )
+    }
+
+    func setShowEmptySecondaryLists(_ show: Bool) {
+        showEmptySecondaryLists = show
+        recomputeReminderDivisions()
+    }
+
+    func toggleExpandList(_ id: String) {
+        if expandedListIDs.contains(id) {
+            expandedListIDs.remove(id)
+        } else {
+            expandedListIDs.insert(id)
+        }
+    }
+
+    func selectQuickAddList(_ listName: String) {
+        newReminderList = listName
+    }
+
+    func requestRemindersAccess() {
+        Task {
+            _ = await remindersBridge.requestAccess()
+            await refreshReminders()
+        }
+    }
+
+    func completeReminder(_ item: ReminderItem) {
+        do {
+            try remindersBridge.completeReminder(identifier: item.id)
+            Task { await refreshReminders() }
+        } catch {
+            statusBannerMessage = error.localizedDescription
+        }
+    }
+
+    func addQuickReminder() {
+        let title = newReminderTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty else { return }
+        do {
+            _ = try remindersBridge.createReminder(
+                title: title,
+                listName: newReminderList.isEmpty ? nil : newReminderList,
+                dueDate: newReminderDueToday ? now : nil,
+                includeTime: false
+            )
+            newReminderTitle = ""
+            Task { await refreshReminders() }
+        } catch {
+            statusBannerMessage = error.localizedDescription
+        }
+    }
+
+    func addShoulderClearReminder() {
+        guard reminderAccess == .authorized else {
+            requestRemindersAccess()
+            return
+        }
+        let targetDate: Date
+        if let targetKey = store.state.settings.shoulderTargetDate,
+           let parsed = StateStore.parseDateKey(targetKey) {
+            targetDate = parsed
+        } else {
+            targetDate = StateStore.addDays(max(1, store.state.settings.shoulderDaysLeft), to: now)
+        }
+        do {
+            _ = try remindersBridge.createReminder(
+                title: "Shoulder recovery check — Muay Thai unlock",
+                listName: reminderLists.first(where: { $0.caseInsensitiveCompare("General") == .orderedSame }) ?? reminderLists.first,
+                dueDate: targetDate,
+                includeTime: false,
+                notes: "Scheduled from Life Command Center"
+            )
+            statusBannerMessage = "Added shoulder-clear reminder."
+            Task { await refreshReminders() }
+        } catch {
+            statusBannerMessage = error.localizedDescription
+        }
+    }
+
+    func scheduleKiteWindowInReminders(_ window: KiteWindow) {
+        guard reminderAccess == .authorized else {
+            requestRemindersAccess()
+            return
+        }
+        do {
+            _ = try remindersBridge.createReminder(
+                title: "🪁 Kite Window (\(Int(window.minWindKt.rounded()))–\(Int(window.maxWindKt.rounded())) kt \(window.directionLabel))",
+                listName: reminderLists.first(where: { $0.caseInsensitiveCompare("General") == .orderedSame }) ?? reminderLists.first,
+                dueDate: window.start,
+                includeTime: true,
+                notes: "Gusts max \(window.maxGustKt) kt · Tide \(String(format: "%.2f", window.minTideM))–\(String(format: "%.2f", window.maxTideM))m"
+            )
+            statusBannerMessage = "Scheduled kite window in Reminders."
+            Task { await refreshReminders() }
+        } catch {
+            statusBannerMessage = error.localizedDescription
+        }
+    }
+
+    func scheduleKiteWindowInCalendar(_ window: KiteWindow) {
+        guard calendarAccess == .authorized else {
+            requestCalendarAccess()
+            return
+        }
+        do {
+            try calendarBridge.createEvent(
+                title: "🪁 Kite Session (\(Int(window.minWindKt.rounded()))–\(Int(window.maxWindKt.rounded())) kt \(window.directionLabel))",
+                startDate: window.start,
+                endDate: window.end,
+                notes: "Gusts <= \(window.maxGustKt) kt · Tide \(String(format: "%.2f", window.minTideM))–\(String(format: "%.2f", window.maxTideM))m"
+            )
+            statusBannerMessage = "Added kite window to macOS Calendar."
+            refreshCalendar()
+        } catch {
+            statusBannerMessage = error.localizedDescription
+        }
+    }
+
+    func refreshPulse() {
+        pulseSummary = PulseBridge.load(now: now)
+        updateNudge()
+    }
+
+    func startSessionForPulseRepo(_ repo: PulseRepoItem) {
+        _ = try? store.startOrLinkPulseRepoSession(repoName: repo.name, priority: .high, at: now)
+        reloadDerivedState()
+    }
+
+    func openDailyPulse() {
+        if let item = installedApps.first(where: { $0.name == "Daily Pulse" && $0.isInstalled }) {
+            openApp(item)
+        } else {
+            let fallback = URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Applications/my-apps/Daily Pulse.app")
+            if FileManager.default.fileExists(atPath: fallback.path) {
+                NSWorkspace.shared.open(fallback)
+            }
+        }
+    }
+
+    @discardableResult
+    func exportTodayToObsidian() -> String {
+        do {
+            let result = try ObsidianDailyExporter.exportDay(
+                state: store.state,
+                verdict: verdict,
+                wind: currentWind,
+                tide: tideReading,
+                date: now
+            )
+            let msg = "Synced to 31_work-vault/10-daily/\(result.url.lastPathComponent)"
+            statusBannerMessage = msg
+            return msg
+        } catch {
+            let msg = "Obsidian export failed: \(error.localizedDescription)"
+            statusBannerMessage = msg
+            return msg
         }
     }
 
@@ -189,11 +505,15 @@ final class LCCAppModel {
     }
 
     func saveSettings(_ draft: LCCSettings) {
+        let shouldPromptNotifications = draft.enableKiteNotifications && !store.state.settings.enableKiteNotifications
         try? store.updateSettings({ settings in
             settings = draft
         }, at: now)
         showingSettings = false
         reloadDerivedState()
+        if shouldPromptNotifications {
+            Task { _ = await NotificationManager.shared.requestAuthorization() }
+        }
         Task { await refreshWeather() }
     }
 
