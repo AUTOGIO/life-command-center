@@ -90,6 +90,8 @@ private func printUsage() {
           life-cc windows                                 Next 48h daylight kite windows (wind + tide aligned)
           life-cc tide [--date YYYY-MM-DD]                DNPVN tide level, trend, and next extremes
           life-cc pulse                                   ProjectPulse repo attention + Daily Brief metadata
+          life-cc apps                                    List my-apps companions (apps, launchers, CLI tools)
+          life-cc open <name>                             Launch a companion app, launcher, or CLI tool
           life-cc reminders [lists | add <title> | done <id> | delete-list <name>]
                                                   List, group by list, add, complete, or remove empty list
           life-cc habits [toggle <id>]                    List habits & streaks or toggle gym|kite|muay|dogs
@@ -281,6 +283,37 @@ private func runCLI() async throws {
             for w in windows {
                 print("  - \(fmt.string(from: w.start))–\(endFmt.string(from: w.end)) | \(w.minWindKt)–\(w.maxWindKt) kt \(w.directionLabel) (gust \(w.maxGustKt) kt) | Tide \(String(format: "%.2f", w.minTideM))–\(String(format: "%.2f", w.maxTideM))m")
             }
+        }
+
+    case "apps":
+        let items = NativeAppsBridge.scanCatalog()
+        if opts.json {
+            try emitJSON(items)
+        } else {
+            print("my-apps companions: \(items.count)")
+            for group in NativeAppsBridge.grouped(items) {
+                print("\(group.category.title):")
+                for item in group.items {
+                    let flag = item.isInstalled ? "ok" : "missing"
+                    print("  - [\(item.kind.label)] \(item.name) (\(flag))")
+                }
+            }
+        }
+
+    case "open":
+        let name = opts.subArgs.joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else {
+            throw LCCError.invalidData("Usage: life-cc open <name>")
+        }
+        let items = NativeAppsBridge.scanCatalog()
+        guard let item = NativeAppsBridge.resolve(name: name, in: items) else {
+            throw LCCError.missingResource("No companion named \(name)")
+        }
+        try NativeAppsBridge.launch(item)
+        if opts.json {
+            try emitJSON(item)
+        } else {
+            print("Opened \(item.name) [\(item.kind.label)]")
         }
 
     case "pulse":

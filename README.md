@@ -7,7 +7,7 @@
 - **DNPVN 2026 Tide Engine (`TideEngine`)**: Embedded 1,411-event Brazilian Navy Porto de Cabedelo (Carta 830, 44 harmonic components, UTC-3) table with $O(\log n)$ binary search and cosine interpolation.
 - **Live Open-Meteo Wind (`WeatherService`)**: Async wind, gusts, direction, temperature, and 48-hour forecast in knots with custom GO KITE / GYM / TOO GUSTY / REPAIR verdict logic.
 - **Persistent State (`StateStore`)**: Atomic JSON storage at `~/Library/Application Support/LifeCommandCenter/state.json` (override with `LCC_STATE_PATH` or `--state-path`), 4 habits + streaks + 28-day heatmap, shoulder recovery lock on Muay Thai, AI project timer & session history, mood & notes, and real 7-day weekly rollups.
-- **macOS Integrations**: Read-only `EventKit` Calendar bridge (`CalendarBridge`) for today's macOS events plus 1-click launcher (`NativeAppsBridge`) for installed `~/Applications/my-apps` native companion apps.
+- **macOS Integrations**: Read-only `EventKit` Calendar bridge (`CalendarBridge`) for today's macOS events plus System Cockpit launcher (`NativeAppsBridge`) for `~/Applications/my-apps` apps, `launchers/*.command`, and `bin/` tools.
 
 ## Quick Start (Installed `my-apps` Runner)
 
@@ -24,6 +24,8 @@ life-cc projects [add "Name" --priority high | remove <id>]
 life-cc session [start <id> | stop | status]
 life-cc shoulder [minus | heal | set <days>]
 life-cc week [--json]
+life-cc apps [--json]
+life-cc open <name>
 ```
 
 ## Build, Test & Re-install

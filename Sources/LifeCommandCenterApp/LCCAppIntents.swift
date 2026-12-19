@@ -77,6 +77,27 @@ struct ExportDailyToObsidianIntent: AppIntent {
     }
 }
 
+struct OpenCompanionAppIntent: AppIntent {
+    static let title: LocalizedStringResource = "Open Companion App"
+    static let description = IntentDescription(
+        "Opens an installed my-apps companion, launcher, or CLI tool by name."
+    )
+
+    @Parameter(title: "Name")
+    var name: String
+
+    static var parameterSummary: some ParameterSummary {
+        Summary("Open \(\.$name)")
+    }
+
+    @MainActor
+    func perform() async throws -> some IntentResult & ReturnsValue<String> & ProvidesDialog {
+        let model = LCCAppModel.shared
+        let msg = model.openCompanion(named: name)
+        return .result(value: msg, dialog: IntentDialog(stringLiteral: msg))
+    }
+}
+
 struct LCCShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
         AppShortcut(
@@ -105,6 +126,15 @@ struct LCCShortcuts: AppShortcutsProvider {
             ],
             shortTitle: "Export to Obsidian",
             systemImageName: "square.and.arrow.up"
+        )
+        AppShortcut(
+            intent: OpenCompanionAppIntent(),
+            phrases: [
+                "Open \(\.$name) in \(.applicationName)",
+                "Launch companion \(\.$name) in \(.applicationName)",
+            ],
+            shortTitle: "Open Companion",
+            systemImageName: "square.grid.2x2"
         )
     }
 }

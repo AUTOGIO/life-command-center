@@ -27,6 +27,7 @@ struct LifeCommandCenterApp: App {
                     model.reloadDerivedState()
                     model.refreshCalendar()
                     model.refreshPulse()
+                    model.refreshCockpit()
                     Task {
                         await model.refreshReminders()
                         await model.refreshWeather()
@@ -105,6 +106,7 @@ private struct MainContentView: View {
                         model.reloadDerivedState()
                         model.refreshCalendar()
                         model.refreshPulse()
+                        model.refreshCockpit()
                         Task {
                             await model.refreshReminders()
                             await model.refreshWeather()

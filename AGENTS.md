@@ -7,7 +7,7 @@ Apple-native personal daily command center (Swift 6.2 · macOS 26+ Tahoe · zero
 | Path | Purpose |
 |---|---|
 | `Package.swift` | SwiftPM manifest (`LifeCommandCenterCore`, `life-cc`, `LifeCommandCenterApp`, `LifeCommandCenterCoreTests`; `dependencies: []`) |
-| `Sources/LifeCommandCenterCore/` | Core engines (`TideEngine`, `WeatherService`, `ConditionsAndNudgeEngine`, `StateStore`, `CalendarBridge`, `NativeAppsBridge`, `Models`) + `Resources/tides2026.json` |
+| `Sources/LifeCommandCenterCore/` | Core engines (`TideEngine`, `WeatherService`, `ConditionsAndNudgeEngine`, `StateStore`, `CalendarBridge`, `NativeAppsBridge`, `Models`) + `Resources/tides2026.json`. `NativeAppsBridge` scans `~/Applications/my-apps` apps, launchers, and CLI tools for System Cockpit. |
 | `Sources/LifeCommandCenterCLI/` | `life-cc` CLI executable |
 | `Sources/LifeCommandCenterApp/` | SwiftUI + Swift Charts + EventKit `LifeCommandCenter.app` |
 | `Tests/LifeCommandCenterCoreTests/` | XCTest suite covering DNPVN tide math, verdicts, state persistence, shoulder unlock, and 7-day rollups |

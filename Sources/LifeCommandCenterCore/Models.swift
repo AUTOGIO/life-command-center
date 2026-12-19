@@ -185,6 +185,10 @@ public struct LCCState: Codable, Equatable, Sendable {
     public var activeSession: ActiveSession?
     public var dailyMood: [String: String]
     public var dailyNotes: [String: String]
+    /// Companion catalog IDs (`InstalledAppItem.id`) pinned in System Cockpit.
+    public var cockpitPinnedIDs: [String]
+    /// Recently opened companion catalog IDs, newest first.
+    public var cockpitRecentIDs: [String]
 
     public init(
         settings: LCCSettings = LCCSettings(),
@@ -195,7 +199,9 @@ public struct LCCState: Codable, Equatable, Sendable {
         sessions: [SessionRecord] = [],
         activeSession: ActiveSession? = nil,
         dailyMood: [String: String] = [:],
-        dailyNotes: [String: String] = [:]
+        dailyNotes: [String: String] = [:],
+        cockpitPinnedIDs: [String] = [],
+        cockpitRecentIDs: [String] = []
     ) {
         self.settings = settings
         self.habits = habits
@@ -206,6 +212,29 @@ public struct LCCState: Codable, Equatable, Sendable {
         self.activeSession = activeSession
         self.dailyMood = dailyMood
         self.dailyNotes = dailyNotes
+        self.cockpitPinnedIDs = cockpitPinnedIDs
+        self.cockpitRecentIDs = cockpitRecentIDs
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case settings, habits, habitLog, projects, nextProjectId, sessions, activeSession
+        case dailyMood, dailyNotes, cockpitPinnedIDs, cockpitRecentIDs
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let defaults = LCCState()
+        self.settings = try c.decodeIfPresent(LCCSettings.self, forKey: .settings) ?? defaults.settings
+        self.habits = try c.decodeIfPresent([HabitItem].self, forKey: .habits) ?? defaults.habits
+        self.habitLog = try c.decodeIfPresent([String: [String]].self, forKey: .habitLog) ?? [:]
+        self.projects = try c.decodeIfPresent([AIProject].self, forKey: .projects) ?? defaults.projects
+        self.nextProjectId = try c.decodeIfPresent(Int.self, forKey: .nextProjectId) ?? defaults.nextProjectId
+        self.sessions = try c.decodeIfPresent([SessionRecord].self, forKey: .sessions) ?? []
+        self.activeSession = try c.decodeIfPresent(ActiveSession.self, forKey: .activeSession)
+        self.dailyMood = try c.decodeIfPresent([String: String].self, forKey: .dailyMood) ?? [:]
+        self.dailyNotes = try c.decodeIfPresent([String: String].self, forKey: .dailyNotes) ?? [:]
+        self.cockpitPinnedIDs = try c.decodeIfPresent([String].self, forKey: .cockpitPinnedIDs) ?? []
+        self.cockpitRecentIDs = try c.decodeIfPresent([String].self, forKey: .cockpitRecentIDs) ?? []
     }
 }
 
@@ -423,16 +452,94 @@ public struct WeekSummaryReport: Sendable {
     public var narrative: [String]
 }
 
-public struct InstalledAppItem: Identifiable, Equatable, Sendable {
+public enum CompanionKind: String, Codable, CaseIterable, Sendable {
+    case app
+    case launcher
+    case tool
+
+    public var label: String {
+        switch self {
+        case .app: return "App"
+        case .launcher: return "Launcher"
+        case .tool: return "CLI"
+        }
+    }
+}
+
+public enum CompanionCategory: String, Codable, CaseIterable, Sendable {
+    case dailyOps
+    case health
+    case finance
+    case metal3D
+    case business
+    case pix
+    case other
+
+    public var title: String {
+        switch self {
+        case .dailyOps: return "Daily ops"
+        case .health: return "Health"
+        case .finance: return "Finance"
+        case .metal3D: return "Metal/3D"
+        case .business: return "Business"
+        case .pix: return "Pix"
+        case .other: return "Other"
+        }
+    }
+
+    public var sortRank: Int {
+        switch self {
+        case .dailyOps: return 0
+        case .health: return 1
+        case .pix: return 2
+        case .business: return 3
+        case .metal3D: return 4
+        case .finance: return 5
+        case .other: return 6
+        }
+    }
+}
+
+public struct InstalledAppItem: Identifiable, Equatable, Sendable, Codable {
     public var id: String { path }
     public var name: String
     public var path: String
     public var isInstalled: Bool
+    public var kind: CompanionKind
+    public var category: CompanionCategory
+    public var bundleVersion: String?
+    public var modifiedAt: Date?
+    public var isFinanceLauncher: Bool
 
-    public init(name: String, path: String, isInstalled: Bool) {
+    public init(
+        name: String,
+        path: String,
+        isInstalled: Bool,
+        kind: CompanionKind = .app,
+        category: CompanionCategory = .other,
+        bundleVersion: String? = nil,
+        modifiedAt: Date? = nil,
+        isFinanceLauncher: Bool = false
+    ) {
         self.name = name
         self.path = path
         self.isInstalled = isInstalled
+        self.kind = kind
+        self.category = category
+        self.bundleVersion = bundleVersion
+        self.modifiedAt = modifiedAt
+        self.isFinanceLauncher = isFinanceLauncher
+    }
+}
+
+public struct CompanionCategoryGroup: Identifiable, Equatable, Sendable {
+    public var id: String { category.rawValue }
+    public var category: CompanionCategory
+    public var items: [InstalledAppItem]
+
+    public init(category: CompanionCategory, items: [InstalledAppItem]) {
+        self.category = category
+        self.items = items
     }
 }
 

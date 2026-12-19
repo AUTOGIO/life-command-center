@@ -154,6 +154,7 @@ struct LCCMenuBarView: View {
                     model.reloadDerivedState()
                     model.refreshCalendar()
                     model.refreshPulse()
+                    model.refreshCockpit()
                     Task {
                         await model.refreshReminders()
                         await model.refreshWeather()

@@ -282,6 +282,26 @@ public final class StateStore: @unchecked Sendable {
         state.dailyMood[Self.dateKey(for: now)]
     }
 
+    // MARK: - System Cockpit pins & recents
+
+    public func toggleCockpitPin(id: String) throws {
+        if let idx = state.cockpitPinnedIDs.firstIndex(of: id) {
+            state.cockpitPinnedIDs.remove(at: idx)
+        } else {
+            state.cockpitPinnedIDs.append(id)
+        }
+        try save()
+    }
+
+    public func recordCockpitOpen(id: String) throws {
+        state.cockpitRecentIDs.removeAll { $0 == id }
+        state.cockpitRecentIDs.insert(id, at: 0)
+        if state.cockpitRecentIDs.count > NativeAppsBridge.recentOpenLimit {
+            state.cockpitRecentIDs = Array(state.cockpitRecentIDs.prefix(NativeAppsBridge.recentOpenLimit))
+        }
+        try save()
+    }
+
     // MARK: - Week Summary
 
     public func buildWeekSummary(endingOn date: Date = Date()) -> WeekSummaryReport {

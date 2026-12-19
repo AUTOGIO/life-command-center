@@ -73,6 +73,10 @@ final class LCCAppModel {
 
     var pulseSummary: PulseSnapshotSummary?
     var installedApps: [InstalledAppItem] = []
+    var runningCompanionNames: Set<String> = []
+    var macHealthLastScan: Date?
+    var baselineLastScan: Date?
+    var myAppsInstallStamp: String?
 
     var notesText: String = ""
     var selectedMood: String?
@@ -139,7 +143,7 @@ final class LCCAppModel {
         reloadDerivedState()
         refreshCalendar()
         refreshPulse()
-        installedApps = NativeAppsBridge.scanInstalled()
+        refreshCockpit()
         Task {
             await refreshReminders()
             await refreshWeather()
@@ -156,7 +160,7 @@ final class LCCAppModel {
                 Task { @MainActor in
                     self?.refreshCalendar()
                     self?.refreshPulse()
-                    self?.installedApps = NativeAppsBridge.scanInstalled()
+                    self?.refreshCockpit()
                     await self?.refreshReminders()
                 }
             }
@@ -170,6 +174,7 @@ final class LCCAppModel {
                 self.updateTideOnly()
                 self.currentBlockIdx = ConditionsAndNudgeEngine.currentBlockIndex(at: self.now)
                 self.refreshPulse()
+                self.refreshCockpit()
                 self.updateNudge()
             }
         }
@@ -553,9 +558,84 @@ final class LCCAppModel {
         try? store.setNotes(text, at: now)
     }
 
+    func refreshCockpit() {
+        installedApps = NativeAppsBridge.scanCatalog()
+        runningCompanionNames = Set(
+            NSWorkspace.shared.runningApplications.compactMap { app in
+                app.localizedName.map(NativeAppsBridge.normalize)
+            }
+        )
+        macHealthLastScan = NativeAppsBridge.latestReportDate(in: NativeAppsBridge.defaultMacHealthReportsURL())
+        baselineLastScan = NativeAppsBridge.latestReportDate(in: NativeAppsBridge.defaultBaselineReportsURL())
+        myAppsInstallStamp = NativeAppsBridge.lastInstallStamp()
+    }
+
+    var cockpitPinnedItems: [InstalledAppItem] {
+        store.state.cockpitPinnedIDs.compactMap { id in installedApps.first(where: { $0.id == id }) }
+    }
+
+    var cockpitRecentItems: [InstalledAppItem] {
+        store.state.cockpitRecentIDs.compactMap { id in installedApps.first(where: { $0.id == id }) }
+    }
+
+    func isCompanionRunning(_ item: InstalledAppItem) -> Bool {
+        runningCompanionNames.contains(NativeAppsBridge.normalize(item.name))
+    }
+
+    func lastScanDate(for item: InstalledAppItem) -> Date? {
+        let key = NativeAppsBridge.normalize(item.name)
+        if key.contains("machealth") { return macHealthLastScan }
+        if key.contains("macbookairbaseline") { return baselineLastScan }
+        return nil
+    }
+
+    func toggleCockpitPin(_ item: InstalledAppItem) {
+        try? store.toggleCockpitPin(id: item.id)
+    }
+
+    func isCockpitPinned(_ item: InstalledAppItem) -> Bool {
+        store.state.cockpitPinnedIDs.contains(item.id)
+    }
+
+    func revealCompanion(_ item: InstalledAppItem) {
+        NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: item.path)])
+    }
+
+    func copyCompanionPath(_ item: InstalledAppItem) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(item.path, forType: .string)
+        statusBannerMessage = "Copied path for \(item.name)."
+    }
+
     func openApp(_ item: InstalledAppItem) {
         guard item.isInstalled else { return }
-        NSWorkspace.shared.open(URL(fileURLWithPath: item.path))
+        switch item.kind {
+        case .app, .launcher:
+            NSWorkspace.shared.open(URL(fileURLWithPath: item.path))
+        case .tool:
+            try? NativeAppsBridge.launch(item)
+        }
+        try? store.recordCockpitOpen(id: item.id)
+        refreshCockpit()
+    }
+
+    @discardableResult
+    func openCompanion(named name: String) -> String {
+        refreshCockpit()
+        guard let item = NativeAppsBridge.resolve(name: name, in: installedApps) else {
+            let msg = "No companion named \(name)."
+            statusBannerMessage = msg
+            return msg
+        }
+        guard item.isInstalled else {
+            let msg = "\(item.name) is not installed."
+            statusBannerMessage = msg
+            return msg
+        }
+        openApp(item)
+        let msg = "Opened \(item.name)."
+        statusBannerMessage = msg
+        return msg
     }
 
     func activeSessionElapsedString() -> String {
