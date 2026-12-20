@@ -103,10 +103,10 @@ public struct HabitItem: Codable, Equatable, Identifiable, Sendable {
 
     public static var defaults: [HabitItem] {
         [
-            HabitItem(id: "gym", emoji: "🏋️", name: "Gym", blocked: false),
-            HabitItem(id: "kite", emoji: "🪁", name: "Kitesurfing", blocked: false),
-            HabitItem(id: "muay", emoji: "🥊", name: "Muay Thai", blocked: true),
-            HabitItem(id: "dogs", emoji: "🐕", name: "Dog Training", blocked: false),
+            HabitItem(id: "gym", emoji: "", name: "Gym", blocked: false),
+            HabitItem(id: "kite", emoji: "", name: "Kitesurfing", blocked: false),
+            HabitItem(id: "muay", emoji: "", name: "Muay Thai", blocked: true),
+            HabitItem(id: "dogs", emoji: "", name: "Dog Training", blocked: false),
         ]
     }
 }

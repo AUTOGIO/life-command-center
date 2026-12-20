@@ -200,7 +200,7 @@ private func runCLI() async throws {
             print("Habits:")
             for snap in habits {
                 let mark = snap.habit.blocked ? "BLOCKED" : (snap.doneToday ? "DONE" : "OPEN")
-                print("  - [\(mark)] \(snap.habit.emoji) \(snap.habit.name) (streak: \(snap.streakDays)d)")
+                print("  - [\(mark)] \(snap.habit.name) (streak: \(snap.streakDays)d)")
             }
             if let active = store.state.activeSession {
                 let mins = Int(Date().timeIntervalSince(active.startedAt) / 60)
@@ -518,7 +518,7 @@ private func runCLI() async throws {
         } else {
             for snap in snaps {
                 let flag = snap.habit.blocked ? "BLOCKED" : (snap.doneToday ? "DONE" : "OPEN")
-                print("\(snap.habit.id)\t[\(flag)]\t\(snap.habit.emoji) \(snap.habit.name)\tstreak=\(snap.streakDays)d")
+                print("\(snap.habit.id)\t[\(flag)]\t\(snap.habit.name)\tstreak=\(snap.streakDays)d")
             }
         }
 

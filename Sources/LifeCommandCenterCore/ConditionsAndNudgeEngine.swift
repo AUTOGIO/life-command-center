@@ -3,14 +3,14 @@ import Foundation
 /// Pure logic for GO KITE / GYM verdicts, daily schedule blocks, and time-aware nudges.
 public enum ConditionsAndNudgeEngine {
     public static let scheduleBlocks: [ScheduleBlock] = [
-        ScheduleBlock(time: "23:00", name: "Sleep", icon: "🌙", detail: "Target bedtime", startHour: 23, startMinute: 0, endHour: 7, endMinute: 0),
-        ScheduleBlock(time: "07:00", name: "Wake up", icon: "☀️", detail: "Morning begins", startHour: 7, startMinute: 0, endHour: 8, endMinute: 0),
-        ScheduleBlock(time: "08:00", name: "Breakfast", icon: "🍳", detail: "Fuel up", startHour: 8, startMinute: 0, endHour: 9, endMinute: 0),
-        ScheduleBlock(time: "09:00", name: "Physical block", icon: "⚡", detail: "Gym or Kite", startHour: 9, startMinute: 0, endHour: 12, endMinute: 0),
-        ScheduleBlock(time: "12:00", name: "Recovery / Lunch", icon: "🥗", detail: "Rest & refuel", startHour: 12, startMinute: 0, endHour: 14, endMinute: 0),
-        ScheduleBlock(time: "14:00", name: "AI Projects", icon: "🤖", detail: "Deep work", startHour: 14, startMinute: 0, endHour: 18, endMinute: 0),
-        ScheduleBlock(time: "18:00", name: "Free / Dog time", icon: "🐕", detail: "Wind down", startHour: 18, startMinute: 0, endHour: 20, endMinute: 0),
-        ScheduleBlock(time: "20:00", name: "Dinner / Relax", icon: "🍽️", detail: "Evening routine", startHour: 20, startMinute: 0, endHour: 23, endMinute: 0),
+        ScheduleBlock(time: "23:00", name: "Sleep", icon: "", detail: "Target bedtime", startHour: 23, startMinute: 0, endHour: 7, endMinute: 0),
+        ScheduleBlock(time: "07:00", name: "Wake up", icon: "", detail: "Morning begins", startHour: 7, startMinute: 0, endHour: 8, endMinute: 0),
+        ScheduleBlock(time: "08:00", name: "Breakfast", icon: "", detail: "Fuel up", startHour: 8, startMinute: 0, endHour: 9, endMinute: 0),
+        ScheduleBlock(time: "09:00", name: "Physical block", icon: "", detail: "Gym or Kite", startHour: 9, startMinute: 0, endHour: 12, endMinute: 0),
+        ScheduleBlock(time: "12:00", name: "Recovery / Lunch", icon: "", detail: "Rest & refuel", startHour: 12, startMinute: 0, endHour: 14, endMinute: 0),
+        ScheduleBlock(time: "14:00", name: "AI Projects", icon: "", detail: "Deep work", startHour: 14, startMinute: 0, endHour: 18, endMinute: 0),
+        ScheduleBlock(time: "18:00", name: "Free / Dog time", icon: "", detail: "Wind down", startHour: 18, startMinute: 0, endHour: 20, endMinute: 0),
+        ScheduleBlock(time: "20:00", name: "Dinner / Relax", icon: "", detail: "Evening routine", startHour: 20, startMinute: 0, endHour: 23, endMinute: 0),
     ]
 
     public static func currentBlockIndex(
@@ -143,23 +143,23 @@ public enum ConditionsAndNudgeEngine {
 
         switch hour {
         case 6..<8:
-            icon = "☀️"
+            icon = ""
             message = "Good morning! Fuel up first, then the physical block."
         case 8..<9:
-            icon = "🍳"
+            icon = ""
             message = "Breakfast time. Check conditions — today is a gym or kite decision."
-            if kiteGo { tags.append("🪁 Wind is good") }
+            if kiteGo { tags.append("Wind is good") }
         case 9..<12:
             if kiteGo {
-                icon = "🪁"
+                icon = ""
                 message = "Verdict says KITE. Wind, gusts, tide, and kite status are aligned."
                 tags.append("KITE")
             } else if state.settings.kiteStatus == .repair {
-                icon = "🏋️"
+                icon = ""
                 message = "Verdict says GYM. Kites are marked in repair."
                 tags.append("GYM")
             } else {
-                icon = "🏋️"
+                icon = ""
                 message = "Verdict says GYM. Conditions are below the kite rule set."
                 tags.append("GYM")
             }
@@ -167,41 +167,41 @@ public enum ConditionsAndNudgeEngine {
                 tags.append("Shoulder: \(state.settings.shoulderDaysLeft)d left")
             }
         case 12..<14:
-            icon = "🥗"
+            icon = ""
             message = "Recovery block. Rest, eat well, hydrate. AI projects start at 14:00."
         case 14..<18:
-            icon = "🤖"
+            icon = ""
             if let active = state.activeSession {
                 message = "Deep work in progress: \(active.projectName)"
-                tags.append("⏱ Session active")
+                tags.append("Session active")
             } else if let pulse, pulse.attentionCount > 0, let firstDirty = pulse.attentionRepos.first {
                 message = "AI project time. \(firstDirty.name) has \(firstDirty.changes) pending change(s)."
-                tags.append("🔧 \(pulse.attentionCount) repos dirty")
+                tags.append("\(pulse.attentionCount) repos dirty")
             } else {
                 let top = state.projects.sorted { $0.priority.rank < $1.priority.rank }.first
                 message = top.map { "AI project time. Top priority: \($0.name)" }
                     ?? "AI project time. Start a session from the Projects panel."
             }
         case 18..<20:
-            icon = "🐕"
+            icon = ""
             message = "Evening block. Dog training is a great wind-down anchor."
             if !doneSet.contains("dogs") {
-                tags.append("🐕 Not done yet")
+                tags.append("Dogs not done yet")
             }
         case 20..<23:
-            icon = "🌙"
+            icon = ""
             message = allDone
                 ? "Winding down. All habits complete — great day!"
                 : "Winding down. \(available.count - doneAvail) habit(s) still open."
         default:
-            icon = "😴"
+            icon = ""
             message = hour >= 23
                 ? "Time to sleep. Target: 7–8 hours."
                 : "Early morning. Give yourself until 07:00."
         }
 
         if overdueReminderCount > 0 {
-            tags.append("🔔 \(overdueReminderCount) overdue")
+            tags.append("\(overdueReminderCount) overdue")
         }
 
         return NudgeItem(icon: icon, message: message, tags: tags)

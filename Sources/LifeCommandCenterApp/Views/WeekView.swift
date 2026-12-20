@@ -28,7 +28,7 @@ struct WeekView: View {
                                 ForEach(report.perHabitPct, id: \.habit.id) { item in
                                     VStack(alignment: .leading, spacing: 4) {
                                         HStack {
-                                            Text("\(item.habit.emoji) \(item.habit.name)")
+                                            Text(item.habit.name)
                                                 .font(.callout)
                                             Spacer()
                                             Text("\(item.pct)%")

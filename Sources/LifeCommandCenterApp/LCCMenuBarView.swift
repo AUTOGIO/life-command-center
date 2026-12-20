@@ -40,7 +40,7 @@ struct LCCMenuBarView: View {
                         HStack {
                             Image(systemName: snap.habit.blocked ? "lock.fill" : (snap.doneToday ? "checkmark.circle.fill" : "circle"))
                                 .foregroundStyle(snap.habit.blocked ? .orange : (snap.doneToday ? .green : .secondary))
-                            Text("\(snap.habit.emoji) \(snap.habit.name)")
+                            Text(snap.habit.name)
                                 .font(.callout)
                             Spacer()
                             Text("\(snap.streakDays)d")
@@ -120,7 +120,7 @@ struct LCCMenuBarView: View {
             if let active = model.activeSession {
                 Divider()
                 HStack {
-                    Text("⏱ \(active.projectName) (\(model.activeSessionElapsedString()))")
+                    Text("SESSION \(active.projectName) (\(model.activeSessionElapsedString()))")
                         .font(.caption.monospacedDigit())
                         .foregroundStyle(.blue)
                     Spacer()
@@ -148,6 +148,12 @@ struct LCCMenuBarView: View {
                 .buttonStyle(.bordered)
                 .controlSize(.small)
 
+                Button(model.colorMode.buttonTitle) {
+                    model.toggleBloombergPalette()
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+
                 Spacer()
 
                 Button {
@@ -167,6 +173,7 @@ struct LCCMenuBarView: View {
         }
         .padding(14)
         .frame(width: 320)
+        .background(model.colorMode == .bloomberg ? model.palette.background : Color.clear)
         .onAppear {
             model.start()
         }

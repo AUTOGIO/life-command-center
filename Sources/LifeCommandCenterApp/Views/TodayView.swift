@@ -53,8 +53,6 @@ struct TodayView: View {
 
     private var nudgeBanner: some View {
         HStack(spacing: 12) {
-            Text(model.nudge.icon)
-                .font(.title2)
             Text(model.nudge.message)
                 .font(.callout.weight(.medium))
             Spacer()
@@ -104,12 +102,7 @@ struct TodayView: View {
 
     private var verdictCard: some View {
         let stateColor: Color = {
-            switch model.verdict.state {
-            case .go: return .green
-            case .nogo: return .orange
-            case .blocked: return .red
-            case .checking: return .blue
-            }
+            model.palette.verdict(model.verdict.state)
         }()
 
         return HStack(spacing: 16) {
@@ -156,7 +149,6 @@ struct TodayView: View {
                             .font(.caption.monospacedDigit())
                             .foregroundStyle(active ? Color.accentColor : Color.secondary)
                             .frame(width: 44, alignment: .leading)
-                        Text(block.icon)
                         VStack(alignment: .leading, spacing: 1) {
                             Text(block.name)
                                 .font(.callout.weight(active ? .bold : .regular))
@@ -592,7 +584,7 @@ struct TodayView: View {
                         HStack {
                             Image(systemName: snap.habit.blocked ? "lock.fill" : (snap.doneToday ? "checkmark.circle.fill" : "circle"))
                                 .foregroundStyle(snap.habit.blocked ? .orange : (snap.doneToday ? .green : .secondary))
-                            Text("\(snap.habit.emoji) \(snap.habit.name)")
+                            Text(snap.habit.name)
                                 .foregroundStyle(.primary)
                             Spacer()
                             Text(snap.habit.blocked ? "Locked" : "\(snap.streakDays)d streak")
@@ -695,12 +687,12 @@ struct TodayView: View {
                     Text("Mood:")
                         .font(.caption)
                         .foregroundStyle(.secondary)
-                    ForEach(["🔥", "💪", "😌", "😴", "🤕"], id: \.self) { emoji in
-                        Button(emoji) {
-                            model.setMood(emoji)
+                    ForEach(LCCMood.allCases) { mood in
+                        Button(mood.rawValue) {
+                            model.setMood(mood.rawValue)
                         }
                         .buttonStyle(.bordered)
-                        .tint(model.selectedMood == emoji ? .accentColor : .secondary)
+                        .tint(LCCMood.canonical(model.selectedMood) == mood.rawValue ? .accentColor : .secondary)
                     }
                 }
 

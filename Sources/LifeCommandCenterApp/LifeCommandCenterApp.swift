@@ -15,6 +15,10 @@ struct LifeCommandCenterApp: App {
         WindowGroup("Life Command Center", id: "main") {
             MainContentView(model: model)
                 .frame(minWidth: 1080, minHeight: 720)
+                .environment(\.lccPalette, model.palette)
+                .preferredColorScheme(model.colorMode == .bloomberg ? .dark : nil)
+                .tint(model.palette.accent)
+                .background(model.palette.background)
                 .companyBrandWatermark()
                 .onAppear {
                     model.start()
@@ -40,6 +44,11 @@ struct LifeCommandCenterApp: App {
                 }
                 .keyboardShortcut("e", modifiers: [.command, .shift])
 
+                Button(model.colorMode == .bloomberg ? "Use Standard Colors" : "Use Bloomberg Colors") {
+                    model.toggleBloombergPalette()
+                }
+                .keyboardShortcut("k", modifiers: [.command, .shift])
+
                 Button("Settings…") {
                     model.showingSettings = true
                 }
@@ -49,6 +58,8 @@ struct LifeCommandCenterApp: App {
 
         MenuBarExtra {
             LCCMenuBarView(model: model)
+                .environment(\.lccPalette, model.palette)
+                .preferredColorScheme(model.colorMode == .bloomberg ? .dark : nil)
         } label: {
             Text(model.menuBarLabel)
                 .monospacedDigit()
@@ -73,9 +84,9 @@ private struct MainContentView: View {
                         .font(.caption.monospacedDigit())
                         .foregroundStyle(.secondary)
                     if let active = model.activeSession {
-                        Text("⏱ \(active.projectName) (\(model.activeSessionElapsedString()))")
+                        Text("SESSION \(active.projectName) (\(model.activeSessionElapsedString()))")
                             .font(.caption2.monospacedDigit())
-                            .foregroundStyle(.blue)
+                            .foregroundStyle(model.palette.info)
                             .lineLimit(1)
                     } else {
                         Text("Verdict: \(model.verdict.badgeText)")
@@ -117,6 +128,12 @@ private struct MainContentView: View {
                     .disabled(model.isRefreshingWeather)
 
                     Button {
+                        model.toggleBloombergPalette()
+                    } label: {
+                        Label(model.colorMode.buttonTitle, systemImage: "paintpalette")
+                    }
+
+                    Button {
                         model.showingSettings = true
                     } label: {
                         Label("Settings", systemImage: "gearshape")
@@ -131,6 +148,7 @@ private struct MainContentView: View {
                 }
             }
         }
+        .background(model.colorMode == .bloomberg ? model.palette.background : Color.clear)
     }
 }
 

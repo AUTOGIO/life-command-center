@@ -33,10 +33,12 @@ enum LCCSidebarTab: String, CaseIterable, Identifiable {
 @MainActor
 final class LCCAppModel {
     static let shared = LCCAppModel()
+    static let colorModeKey = "LCC.colorMode"
 
     var selectedTab: LCCSidebarTab = .today
     var showingSettings: Bool = false
     var now: Date = Date()
+    var colorMode: LCCColorMode
 
     var currentWind: WindCurrent?
     var forecast48h: [WindHourlyPoint] = []
@@ -53,7 +55,7 @@ final class LCCAppModel {
     var habitSnapshots: [HabitStatusSnapshot] = []
     var heatmap28: [WeekDayCell] = []
     var weekSummary: WeekSummaryReport?
-    var nudge: NudgeItem = NudgeItem(icon: "☀️", message: "Loading Life Command Center…", tags: [])
+    var nudge: NudgeItem = NudgeItem(icon: "", message: "Loading Life Command Center…", tags: [])
     var currentBlockIdx: Int = -1
 
     var calendarEvents: [CalendarEventItem] = []
@@ -113,21 +115,24 @@ final class LCCAppModel {
 
     var menuBarLabel: String {
         if let active = store.state.activeSession {
-            return "⏱ \(activeSessionElapsedString()) · \(active.projectName)"
+            return "SESSION \(activeSessionElapsedString()) · \(active.projectName)"
         }
         if let wind = currentWind {
-            let icon = verdict.state == .go ? "🪁" : "🏋️"
+            let tag = verdict.state == .go ? "KITE" : "GYM"
             let tideStr = tideReading.map { " · \($0.formattedHeight)" } ?? ""
-            return "\(icon) \(Int(wind.speedKt.rounded()))kt\(tideStr)"
+            return "\(tag) \(Int(wind.speedKt.rounded()))kt\(tideStr)"
         }
         if let tideReading {
-            return "🌊 \(tideReading.formattedHeight)"
+            return "TIDE \(tideReading.formattedHeight)"
         }
         return "LIFE_OS"
     }
 
+    var palette: LCCPalette { LCCPalette(mode: colorMode) }
+
     init(store: StateStore = StateStore()) {
         self.store = store
+        self.colorMode = LCCColorMode(rawValue: UserDefaults.standard.string(forKey: Self.colorModeKey) ?? "") ?? .standard
         self.tideEngine = try? TideEngine.loadDefault()
         let sharedStore = EKEventStore()
         self.eventStore = sharedStore
@@ -414,7 +419,7 @@ final class LCCAppModel {
         }
         do {
             _ = try remindersBridge.createReminder(
-                title: "🪁 Kite Window (\(Int(window.minWindKt.rounded()))–\(Int(window.maxWindKt.rounded())) kt \(window.directionLabel))",
+                title: "Kite Window (\(Int(window.minWindKt.rounded()))–\(Int(window.maxWindKt.rounded())) kt \(window.directionLabel))",
                 listName: reminderLists.first(where: { $0.caseInsensitiveCompare("General") == .orderedSame }) ?? reminderLists.first,
                 dueDate: window.start,
                 includeTime: true,
@@ -434,7 +439,7 @@ final class LCCAppModel {
         }
         do {
             try calendarBridge.createEvent(
-                title: "🪁 Kite Session (\(Int(window.minWindKt.rounded()))–\(Int(window.maxWindKt.rounded())) kt \(window.directionLabel))",
+                title: "Kite Session (\(Int(window.minWindKt.rounded()))–\(Int(window.maxWindKt.rounded())) kt \(window.directionLabel))",
                 startDate: window.start,
                 endDate: window.end,
                 notes: "Gusts <= \(window.maxGustKt) kt · Tide \(String(format: "%.2f", window.minTideM))–\(String(format: "%.2f", window.maxTideM))m"
@@ -547,8 +552,15 @@ final class LCCAppModel {
         reloadDerivedState()
     }
 
+    func toggleBloombergPalette() {
+        colorMode = colorMode == .bloomberg ? .standard : .bloomberg
+        UserDefaults.standard.set(colorMode.rawValue, forKey: Self.colorModeKey)
+    }
+
     func setMood(_ mood: String) {
-        let next = selectedMood == mood ? nil : mood
+        let canonical = LCCMood.canonical(mood) ?? mood
+        let current = LCCMood.canonical(selectedMood)
+        let next = current == canonical ? nil : canonical
         try? store.setMood(next, at: now)
         selectedMood = store.mood(at: now)
     }
