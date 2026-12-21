@@ -13,9 +13,10 @@ struct LifeCommandCenterApp: App {
 
     var body: some Scene {
         WindowGroup("Life Command Center", id: "main") {
-            MainContentView(model: model)
-                .environment(\.lccPalette, model.palette)
-                .scaleEffect(model.fontScale)
+            ZoomedContent(scale: model.fontScale) {
+                MainContentView(model: model)
+                    .environment(\.lccPalette, model.palette)
+            }
                 .frame(minWidth: 1080, minHeight: 720)
                 .preferredColorScheme(model.colorMode == .bloomberg ? .dark : nil)
                 .tint(model.palette.accent)
@@ -86,6 +87,25 @@ struct LifeCommandCenterApp: App {
                 .monospacedDigit()
         }
         .menuBarExtraStyle(.window)
+    }
+}
+
+/// Scales content and keeps hit-testing aligned with the drawn controls.
+private struct ZoomedContent<Content: View>: View {
+    let scale: CGFloat
+    @ViewBuilder var content: () -> Content
+
+    var body: some View {
+        GeometryReader { proxy in
+            let safeScale = max(scale, 0.01)
+            content()
+                .frame(
+                    width: proxy.size.width / safeScale,
+                    height: proxy.size.height / safeScale
+                )
+                .scaleEffect(safeScale, anchor: .topLeading)
+                .frame(width: proxy.size.width, height: proxy.size.height, alignment: .topLeading)
+        }
     }
 }
 
