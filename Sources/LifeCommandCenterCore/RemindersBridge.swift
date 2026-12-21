@@ -1,7 +1,7 @@
 import EventKit
 import Foundation
 
-/// EventKit bridge for Apple Reminders: read Overdue/Today/Upcoming plus interactive complete & quick-add.
+/// EventKit bridge for Apple Reminders: read Overdue/Today/Upcoming plus interactive complete, quick-add, and list create/delete.
 public final class RemindersBridge: @unchecked Sendable {
     public enum AccessState: String, Sendable {
         case authorized
@@ -39,6 +39,7 @@ public final class RemindersBridge: @unchecked Sendable {
 
     public func availableListNames() -> [String] {
         guard accessState() == .authorized else { return [] }
+        store.reset()
         return store.calendars(for: .reminder)
             .map(\.title)
             .filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
@@ -65,6 +66,7 @@ public final class RemindersBridge: @unchecked Sendable {
         timeZone: TimeZone = TideEngine.fortalezaTimeZone
     ) async -> [ReminderItem] {
         guard accessState() == .authorized else { return [] }
+        store.reset()
         var cal = Calendar(identifier: .gregorian)
         cal.timeZone = timeZone
 
@@ -129,11 +131,43 @@ public final class RemindersBridge: @unchecked Sendable {
         }
     }
 
+    public static func validatedNewListName(_ name: String, existingNames: [String]) throws -> String {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            throw LCCError.invalidData("List name cannot be empty")
+        }
+        let key = normalizeListName(trimmed)
+        if existingNames.contains(where: { normalizeListName($0) == key }) {
+            throw LCCError.invalidData("A list named '\(trimmed)' already exists")
+        }
+        return trimmed
+    }
+
+    @discardableResult
+    public func createList(named listName: String) throws -> String {
+        guard accessState() == .authorized else {
+            throw LCCError.invalidData("Reminders access is not authorized")
+        }
+        store.reset()
+        let existing = store.calendars(for: .reminder).map(\.title)
+        let trimmed = try Self.validatedNewListName(listName, existingNames: existing)
+        guard let source = reminderListSource() else {
+            throw LCCError.invalidData("No Reminders account is available to create a list")
+        }
+
+        let calendar = EKCalendar(for: .reminder, eventStore: store)
+        calendar.title = trimmed
+        calendar.source = source
+        try store.saveCalendar(calendar, commit: true)
+        return calendar.title
+    }
+
     @discardableResult
     public func deleteEmptyList(named listName: String) async throws -> Bool {
         guard accessState() == .authorized else {
             throw LCCError.invalidData("Reminders access is not authorized")
         }
+        store.reset()
         let targetKey = Self.normalizeListName(listName)
         guard let calendar = store.calendars(for: .reminder).first(where: {
             Self.normalizeListName($0.title) == targetKey
@@ -192,10 +226,12 @@ public final class RemindersBridge: @unchecked Sendable {
 
     /// Groups incomplete reminders into primary list divisions (`To Do`, `Appointments`, `Computer`, `Supermarket`, `Home`)
     /// plus any other lists that have open items (or all lists if `includeEmptySecondaryLists` is true).
+    /// Primary cards appear only when that list still exists or still has open items.
     public static func groupByList(
         _ items: [ReminderItem],
         availableListNames: [String] = [],
-        includeEmptySecondaryLists: Bool = false
+        includeEmptySecondaryLists: Bool = false,
+        revealedEmptyListIDs: Set<String> = []
     ) -> [ReminderListDivision] {
         let active = items.filter { !$0.isCompleted }
         var grouped: [String: [ReminderItem]] = [:]
@@ -226,9 +262,10 @@ public final class RemindersBridge: @unchecked Sendable {
         for primaryTitle in primaryListOrder {
             let key = normalizeListName(primaryTitle)
             consumedKeys.insert(key)
+            let listItems = sortItems(grouped[key] ?? [])
+            guard displayTitleByKey[key] != nil || !listItems.isEmpty else { continue }
             let resolvedTitle = displayTitleByKey[key] ?? primaryTitle
             let meta = listMetadata(for: resolvedTitle)
-            let listItems = sortItems(grouped[key] ?? [])
             divisions.append(
                 ReminderListDivision(
                     id: key,
@@ -249,7 +286,7 @@ public final class RemindersBridge: @unchecked Sendable {
 
         for key in secondaryKeys {
             let listItems = sortItems(grouped[key] ?? [])
-            if listItems.isEmpty && !includeEmptySecondaryLists {
+            if listItems.isEmpty && !includeEmptySecondaryLists && !revealedEmptyListIDs.contains(key) {
                 continue
             }
             let title = displayTitleByKey[key] ?? key
@@ -385,5 +422,15 @@ public final class RemindersBridge: @unchecked Sendable {
         guard var comps = reminder.dueDateComponents else { return nil }
         if comps.calendar == nil { comps.calendar = calendar }
         return comps.date ?? calendar.date(from: comps)
+    }
+
+    private func reminderListSource() -> EKSource? {
+        if let source = store.defaultCalendarForNewReminders()?.source {
+            return source
+        }
+        if let source = store.sources.first(where: { !$0.calendars(for: .reminder).isEmpty }) {
+            return source
+        }
+        return store.sources.first
     }
 }

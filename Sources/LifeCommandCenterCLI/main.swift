@@ -92,8 +92,8 @@ private func printUsage() {
           life-cc pulse                                   ProjectPulse repo attention + Daily Brief metadata
           life-cc apps                                    List my-apps companions (apps, launchers, CLI tools)
           life-cc open <name>                             Launch a companion app, launcher, or CLI tool
-          life-cc reminders [lists | add <title> | done <id> | delete-list <name>]
-                                                  List, group by list, add, complete, or remove empty list
+          life-cc reminders [lists | add <title> | done <id> | create-list <name> | delete-list <name>]
+                                                  List, group by list, add, complete, create list, or remove empty list
           life-cc habits [toggle <id>]                    List habits & streaks or toggle gym|kite|muay|dogs
           life-cc projects [add <name> | remove <id>]     List, add, or remove AI projects
           life-cc session [start <id> | stop | status]    Track deep-work AI session timer
@@ -371,6 +371,13 @@ private func runCLI() async throws {
             }
             try bridge.completeReminder(identifier: opts.subArgs[1])
             print("Completed reminder \(opts.subArgs[1])")
+        case "create-list":
+            let name = opts.subArgs.dropFirst().joined(separator: " ")
+            guard !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                throw LCCError.invalidData("Usage: life-cc reminders create-list <name>")
+            }
+            let created = try bridge.createList(named: name)
+            print("Created list '\(created)'")
         case "delete-list":
             let name = opts.subArgs.dropFirst().joined(separator: " ")
             guard !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {

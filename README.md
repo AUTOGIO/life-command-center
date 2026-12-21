@@ -26,6 +26,7 @@ life-cc shoulder [minus | heal | set <days>]
 life-cc week [--json]
 life-cc apps [--json]
 life-cc open <name>
+life-cc reminders [lists | add <title> | done <id> | create-list <name> | delete-list <name>]
 ```
 
 ## Build, Test & Re-install

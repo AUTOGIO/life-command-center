@@ -192,6 +192,71 @@ final class IntegrationsAndUpgradesTests: XCTestCase {
         XCTAssertEqual(allDivs.map(\.title), ["To Do", "Appointments", "Computer", "Supermarket", "Home", "Barbecue", "Groceries", "Personal"])
     }
 
+    func testRemindersGroupByListOmitsDeletedPrimaryLists() {
+        let items = [
+            ReminderItem(id: "1", title: "Buy coffee", dueDate: nil, listName: "Supermarket"),
+            ReminderItem(id: "2", title: "Dentist", dueDate: Date(), listName: "To Do"),
+        ]
+        let available = ["To Do", "Appointments", "Computer", "Supermarket"]
+
+        let divs = RemindersBridge.groupByList(items, availableListNames: available)
+        XCTAssertEqual(divs.map(\.title), ["To Do", "Appointments", "Computer", "Supermarket"])
+        XCTAssertFalse(divs.contains(where: { $0.title == "Home" }))
+    }
+
+    func testRemindersGroupByListKeepsPrimaryOrderForRemainingLists() {
+        let items = [
+            ReminderItem(id: "1", title: "Call clinic", dueDate: nil, listName: "Appointments"),
+        ]
+        let available = ["Home", "Appointments", "To Do"]
+
+        let divs = RemindersBridge.groupByList(items, availableListNames: available)
+        XCTAssertEqual(divs.map(\.title), ["To Do", "Appointments", "Home"])
+        XCTAssertTrue(divs.allSatisfy(\.isPrimary))
+    }
+
+    func testRemindersGroupByListKeepsPrimaryWithItemsWhenMissingFromAvailableNames() {
+        let items = [
+            ReminderItem(id: "1", title: "Water plants", dueDate: nil, listName: "Home"),
+        ]
+        let available = ["To Do", "Appointments", "Computer", "Supermarket"]
+
+        let divs = RemindersBridge.groupByList(items, availableListNames: available)
+        XCTAssertEqual(divs.map(\.title), ["To Do", "Appointments", "Computer", "Supermarket", "Home"])
+        XCTAssertEqual(divs.first(where: { $0.title == "Home" })?.items.map(\.title), ["Water plants"])
+    }
+
+    func testRemindersGroupByListRevealsCreatedEmptySecondaryListWithoutShowingAllEmpty() {
+        let items: [ReminderItem] = []
+        let available = ["To Do", "Home", "Travel", "Personal"]
+
+        let hidden = RemindersBridge.groupByList(
+            items,
+            availableListNames: available,
+            includeEmptySecondaryLists: false
+        )
+        XCTAssertEqual(hidden.map(\.title), ["To Do", "Home"])
+        XCTAssertFalse(hidden.contains(where: { $0.title == "Travel" }))
+
+        let revealed = RemindersBridge.groupByList(
+            items,
+            availableListNames: available,
+            includeEmptySecondaryLists: false,
+            revealedEmptyListIDs: ["travel"]
+        )
+        XCTAssertEqual(revealed.map(\.title), ["To Do", "Home", "Travel"])
+        XCTAssertFalse(revealed.contains(where: { $0.title == "Personal" }))
+    }
+
+    func testValidatedNewListNameRejectsEmptyAndDuplicateNames() throws {
+        XCTAssertThrowsError(try RemindersBridge.validatedNewListName("   ", existingNames: ["To Do"]))
+        XCTAssertThrowsError(try RemindersBridge.validatedNewListName("to do", existingNames: ["To Do"]))
+        XCTAssertEqual(
+            try RemindersBridge.validatedNewListName("  Travel  ", existingNames: ["To Do", "Home"]),
+            "Travel"
+        )
+    }
+
     func testNativeAppsBridgeScansCatalogFiltersAndCategorizes() throws {
         let fm = FileManager.default
         let root = fm.temporaryDirectory.appendingPathComponent("lcc-my-apps-\(UUID().uuidString)")

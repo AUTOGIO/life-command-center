@@ -3,6 +3,7 @@ import SwiftUI
 
 struct TodayView: View {
     @Bindable var model: LCCAppModel
+    @State private var pendingDeleteListTitle: String?
 
     var body: some View {
         ScrollView {
@@ -261,6 +262,19 @@ struct TodayView: View {
                     }
                 }
 
+                if model.reminderAccess == .authorized {
+                    HStack(spacing: 8) {
+                        TextField("New list…", text: $model.newListTitle)
+                            .textFieldStyle(.roundedBorder)
+                            .onSubmit { model.createReminderList() }
+                        Button("Add list") {
+                            model.createReminderList()
+                        }
+                        .buttonStyle(.bordered)
+                        .disabled(model.newListTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    }
+                }
+
                 if model.reminderAccess == .notDetermined {
                     HStack {
                         Text("Connect Apple Reminders to view your lists (To Do, Appointments, Computer, Supermarket, Home) and check off tasks here.")
@@ -369,6 +383,26 @@ struct TodayView: View {
             }
             .padding(.vertical, 4)
         }
+        .confirmationDialog(
+            "Delete empty list?",
+            isPresented: Binding(
+                get: { pendingDeleteListTitle != nil },
+                set: { if !$0 { pendingDeleteListTitle = nil } }
+            ),
+            titleVisibility: .visible
+        ) {
+            Button("Delete", role: .destructive) {
+                if let title = pendingDeleteListTitle {
+                    model.deleteReminderList(title)
+                }
+                pendingDeleteListTitle = nil
+            }
+            Button("Cancel", role: .cancel) {
+                pendingDeleteListTitle = nil
+            }
+        } message: {
+            Text("This removes '\(pendingDeleteListTitle ?? "")' from Apple Reminders. Lists with reminders cannot be deleted.")
+        }
     }
 
     private func reminderDivisionCard(_ division: ReminderListDivision) -> some View {
@@ -402,6 +436,16 @@ struct TodayView: View {
                 }
                 .buttonStyle(.plain)
                 .help("Target \(division.title) in Quick Add below")
+                if division.items.isEmpty {
+                    Button {
+                        pendingDeleteListTitle = division.title
+                    } label: {
+                        Image(systemName: "trash")
+                            .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                    .help("Delete empty list \(division.title)")
+                }
             }
 
             if division.items.isEmpty {

@@ -72,6 +72,8 @@ final class LCCAppModel {
     var newReminderTitle: String = ""
     var newReminderList: String = ""
     var newReminderDueToday: Bool = false
+    var newListTitle: String = ""
+    var revealedEmptyListIDs: Set<String> = []
 
     var pulseSummary: PulseSnapshotSummary?
     var installedApps: [InstalledAppItem] = []
@@ -96,6 +98,8 @@ final class LCCAppModel {
     private let remindersBridge: RemindersBridge
 
     private var lastCurveDateKey: String?
+    private var knownReminderListIDs: Set<String> = []
+    private var hasLoadedReminderLists = false
     private var slowTimer: Timer?
     private var sessionTimer: Timer?
     private var observers: [NSObjectProtocol] = []
@@ -308,12 +312,17 @@ final class LCCAppModel {
             let allItems = await remindersBridge.fetchAllIncompleteReminders()
             allIncompleteReminders = allItems
             reminderLists = remindersBridge.availableListNames()
+            syncRevealedEmptyLists()
             recomputeReminderDivisions()
 
             let windowed = RemindersBridge.filterForUrgencyWindow(allItems, dayRange: 5, at: now)
             reminderBands = RemindersBridge.groupByUrgency(windowed, at: now)
 
-            if newReminderList.isEmpty {
+            let selectedKey = RemindersBridge.normalizeListName(newReminderList)
+            let selectedStillExists = reminderLists.contains {
+                RemindersBridge.normalizeListName($0) == selectedKey
+            }
+            if newReminderList.isEmpty || !selectedStillExists {
                 newReminderList = reminderLists.first(where: {
                     RemindersBridge.normalizeListName($0) == "to do"
                 }) ?? reminderLists.first ?? ""
@@ -323,6 +332,9 @@ final class LCCAppModel {
             reminderListDivisions = []
             reminderBands = []
             reminderLists = []
+            revealedEmptyListIDs = []
+            knownReminderListIDs = []
+            hasLoadedReminderLists = false
         }
         updateNudge()
     }
@@ -331,8 +343,25 @@ final class LCCAppModel {
         reminderListDivisions = RemindersBridge.groupByList(
             allIncompleteReminders,
             availableListNames: reminderLists,
-            includeEmptySecondaryLists: showEmptySecondaryLists
+            includeEmptySecondaryLists: showEmptySecondaryLists,
+            revealedEmptyListIDs: revealedEmptyListIDs
         )
+    }
+
+    private func syncRevealedEmptyLists() {
+        let currentIDs = Set(reminderLists.map { RemindersBridge.normalizeListName($0) })
+        if hasLoadedReminderLists {
+            revealedEmptyListIDs.formUnion(currentIDs.subtracting(knownReminderListIDs))
+        }
+        knownReminderListIDs = currentIDs
+        hasLoadedReminderLists = true
+
+        let occupiedIDs = Set(
+            allIncompleteReminders
+                .filter { !$0.isCompleted }
+                .map { RemindersBridge.normalizeListName($0.listName) }
+        )
+        revealedEmptyListIDs = revealedEmptyListIDs.intersection(currentIDs).subtracting(occupiedIDs)
     }
 
     func setShowEmptySecondaryLists(_ show: Bool) {
@@ -365,6 +394,44 @@ final class LCCAppModel {
             Task { await refreshReminders() }
         } catch {
             statusBannerMessage = error.localizedDescription
+        }
+    }
+
+    func createReminderList() {
+        guard reminderAccess == .authorized else {
+            requestRemindersAccess()
+            return
+        }
+        do {
+            let created = try remindersBridge.createList(named: newListTitle)
+            newListTitle = ""
+            revealedEmptyListIDs.insert(RemindersBridge.normalizeListName(created))
+            newReminderList = created
+            statusBannerMessage = "Created list '\(created)'."
+            Task { await refreshReminders() }
+        } catch {
+            statusBannerMessage = error.localizedDescription
+        }
+    }
+
+    func deleteReminderList(_ listName: String) {
+        guard reminderAccess == .authorized else {
+            requestRemindersAccess()
+            return
+        }
+        Task {
+            do {
+                let deleted = try await remindersBridge.deleteEmptyList(named: listName)
+                if deleted {
+                    revealedEmptyListIDs.remove(RemindersBridge.normalizeListName(listName))
+                    statusBannerMessage = "Deleted empty list '\(listName)'."
+                } else {
+                    statusBannerMessage = "List '\(listName)' not found."
+                }
+                await refreshReminders()
+            } catch {
+                statusBannerMessage = error.localizedDescription
+            }
         }
     }
 
