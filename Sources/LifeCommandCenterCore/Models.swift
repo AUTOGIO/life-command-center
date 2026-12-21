@@ -621,6 +621,34 @@ public struct ReminderItem: Identifiable, Codable, Equatable, Sendable {
         let trimmedList = listName.trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmedList.isEmpty ? when : "\(when) · \(trimmedList)"
     }
+
+    /// Apple Reminders encodes "High" priority as 1...4 (1 is highest). 0 is none, 5 medium, 6...9 low.
+    public var isHighPriority: Bool {
+        (1...4).contains(priority)
+    }
+
+    /// True when the item has a due date earlier than the start of `now`'s day.
+    public func isOverdue(at now: Date = Date(), timeZone: TimeZone = TideEngine.fortalezaTimeZone) -> Bool {
+        guard let dueDate else { return false }
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = timeZone
+        return dueDate < cal.startOfDay(for: now)
+    }
+}
+
+/// Pinned "Focus" buckets for the Today view: URGENT (high-priority or overdue) and TODAY (due today, deduped).
+public struct ReminderFocusSummary: Equatable, Sendable {
+    public var urgent: [ReminderItem]
+    public var today: [ReminderItem]
+
+    public init(urgent: [ReminderItem] = [], today: [ReminderItem] = []) {
+        self.urgent = urgent
+        self.today = today
+    }
+
+    public var urgentCount: Int { urgent.count }
+    public var todayCount: Int { today.count }
+    public var isEmpty: Bool { urgent.isEmpty && today.isEmpty }
 }
 
 public struct ReminderBand: Identifiable, Equatable, Sendable {

@@ -132,8 +132,64 @@ public final class StateStore: @unchecked Sendable {
     // MARK: - Habits & Streaks
 
     @discardableResult
+    public func addHabit(name: String) throws -> HabitItem {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            throw LCCError.invalidData("Habit name cannot be empty")
+        }
+        if state.habits.contains(where: { $0.name.caseInsensitiveCompare(trimmed) == .orderedSame }) {
+            throw LCCError.invalidData("Habit '\(trimmed)' already exists")
+        }
+        let habit = HabitItem(id: uniqueHabitID(from: trimmed), emoji: "", name: trimmed, blocked: false)
+        state.habits.append(habit)
+        try save()
+        return habit
+    }
+
+    public func removeHabit(id: String) throws {
+        guard state.habits.contains(where: { $0.id == id }) else {
+            throw LCCError.invalidData("Habit '\(id)' not found")
+        }
+        state.habits.removeAll { $0.id == id }
+        try save()
+    }
+
+    private func uniqueHabitID(from name: String) -> String {
+        let base = Self.habitSlug(from: name)
+        let existing = Set(state.habits.map(\.id))
+        if !existing.contains(base) {
+            return base
+        }
+        var suffix = 2
+        while existing.contains("\(base)-\(suffix)") {
+            suffix += 1
+        }
+        return "\(base)-\(suffix)"
+    }
+
+    static func habitSlug(from name: String) -> String {
+        let lowered = name.lowercased()
+        var slug = ""
+        var lastWasHyphen = false
+        for scalar in lowered.unicodeScalars {
+            if CharacterSet.alphanumerics.contains(scalar) {
+                slug.unicodeScalars.append(scalar)
+                lastWasHyphen = false
+            } else if !lastWasHyphen {
+                slug.append("-")
+                lastWasHyphen = true
+            }
+        }
+        let trimmed = slug.trimmingCharacters(in: CharacterSet(charactersIn: "-"))
+        return trimmed.isEmpty ? "habit" : trimmed
+    }
+
+    @discardableResult
     public func toggleHabit(id: String, at now: Date = Date()) throws -> Bool {
-        if let habit = state.habits.first(where: { $0.id == id }), habit.blocked {
+        guard let habit = state.habits.first(where: { $0.id == id }) else {
+            throw LCCError.invalidData("Habit '\(id)' not found")
+        }
+        if habit.blocked {
             return false
         }
         let key = Self.dateKey(for: now)
@@ -352,6 +408,7 @@ public final class StateStore: @unchecked Sendable {
         dayFmt.locale = Locale(identifier: "en_US_POSIX")
         dayFmt.dateFormat = "EEE"
 
+        let currentIDs = Set(state.habits.map(\.id))
         let availCount = max(1, state.habits.filter { !$0.blocked }.count)
         var hoursByDay: [String: Double] = [:]
         for session in state.sessions {
@@ -367,11 +424,12 @@ public final class StateStore: @unchecked Sendable {
             let d = Self.addDays(-(count - 1 - offsetFromStart), to: date)
             let key = Self.dateKey(for: d)
             let doneSet = Set(state.habitLog[key] ?? [])
+            let currentDone = doneSet.intersection(currentIDs)
             let hours = (hoursByDay[key] ?? 0.0)
             return WeekDayCell(
                 dateKey: key,
                 dayLabel: dayFmt.string(from: d),
-                completedCount: doneSet.count,
+                completedCount: currentDone.count,
                 availableCount: availCount,
                 sessionHours: (hours * 10).rounded() / 10,
                 completedHabits: doneSet

@@ -302,6 +302,10 @@ struct TodayView: View {
                     }
                     .padding(.vertical, 6)
                 } else {
+                    if !model.reminderFocus.isEmpty {
+                        focusHighlightsCard(model.reminderFocus)
+                    }
+
                     if model.remindersDisplayMode == .byList {
                         LazyVGrid(
                             columns: [GridItem(.adaptive(minimum: 215), spacing: 12, alignment: .top)],
@@ -403,6 +407,107 @@ struct TodayView: View {
         } message: {
             Text("This removes '\(pendingDeleteListTitle ?? "")' from Apple Reminders. Lists with reminders cannot be deleted.")
         }
+    }
+
+    private func focusHighlightsCard(_ focus: ReminderFocusSummary) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            focusColumn(
+                title: "URGENT",
+                systemImage: "exclamationmark.triangle.fill",
+                tint: .red,
+                items: focus.urgent,
+                emptyText: "Nothing urgent"
+            )
+            focusColumn(
+                title: "TODAY",
+                systemImage: "sun.max.fill",
+                tint: .blue,
+                items: focus.today,
+                emptyText: "Nothing due today"
+            )
+        }
+        .padding(12)
+        .background(
+            LinearGradient(
+                colors: [Color.red.opacity(0.08), Color.blue.opacity(0.08)],
+                startPoint: .leading,
+                endPoint: .trailing
+            )
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 10)
+                .stroke(Color.secondary.opacity(0.18), lineWidth: 1)
+        )
+        .clipShape(RoundedRectangle(cornerRadius: 10))
+    }
+
+    private func focusColumn(
+        title: String,
+        systemImage: String,
+        tint: Color,
+        items: [ReminderItem],
+        emptyText: String
+    ) -> some View {
+        let maxVisible = 4
+        let visible = Array(items.prefix(maxVisible))
+        let hiddenCount = max(0, items.count - maxVisible)
+
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                Image(systemName: systemImage)
+                    .foregroundStyle(tint)
+                Text(title)
+                    .font(.caption.bold())
+                    .foregroundStyle(tint)
+                Text("\(items.count)")
+                    .font(.caption.monospacedDigit().bold())
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 1)
+                    .background(tint.opacity(0.18))
+                    .foregroundStyle(tint)
+                    .clipShape(Capsule())
+                Spacer(minLength: 0)
+            }
+
+            if visible.isEmpty {
+                Text(emptyText)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .padding(.vertical, 2)
+            } else {
+                ForEach(visible) { item in
+                    Button {
+                        model.completeReminder(item)
+                    } label: {
+                        HStack(alignment: .firstTextBaseline, spacing: 6) {
+                            Image(systemName: "circle")
+                                .font(.caption)
+                                .foregroundStyle(tint)
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(item.title)
+                                    .font(.caption.weight(.medium))
+                                    .foregroundStyle(.primary)
+                                    .lineLimit(1)
+                                Text(item.detailLabel(relativeTo: model.now))
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                            }
+                            Spacer(minLength: 0)
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .help("Complete \(item.title)")
+                }
+
+                if hiddenCount > 0 {
+                    Text("+\(hiddenCount) more")
+                        .font(.caption2.weight(.medium))
+                        .foregroundStyle(tint)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func reminderDivisionCard(_ division: ReminderListDivision) -> some View {
@@ -622,22 +727,41 @@ struct TodayView: View {
         GroupBox("Habits & 28-Day Heatmap") {
             VStack(alignment: .leading, spacing: 10) {
                 ForEach(model.habitSnapshots) { snap in
-                    Button {
-                        model.toggleHabit(snap.habit.id)
-                    } label: {
-                        HStack {
-                            Image(systemName: snap.habit.blocked ? "lock.fill" : (snap.doneToday ? "checkmark.circle.fill" : "circle"))
-                                .foregroundStyle(snap.habit.blocked ? .orange : (snap.doneToday ? .green : .secondary))
-                            Text(snap.habit.name)
-                                .foregroundStyle(.primary)
-                            Spacer()
-                            Text(snap.habit.blocked ? "Locked" : "\(snap.streakDays)d streak")
-                                .font(.caption.monospacedDigit())
-                                .foregroundStyle(.secondary)
+                    HStack {
+                        Button {
+                            model.toggleHabit(snap.habit.id)
+                        } label: {
+                            HStack {
+                                Image(systemName: snap.habit.blocked ? "lock.fill" : (snap.doneToday ? "checkmark.circle.fill" : "circle"))
+                                    .foregroundStyle(snap.habit.blocked ? .orange : (snap.doneToday ? .green : .secondary))
+                                Text(snap.habit.name)
+                                    .foregroundStyle(.primary)
+                                Spacer()
+                                Text(snap.habit.blocked ? "Locked" : "\(snap.streakDays)d streak")
+                                    .font(.caption.monospacedDigit())
+                                    .foregroundStyle(.secondary)
+                            }
                         }
+                        .buttonStyle(.plain)
+                        .disabled(snap.habit.blocked)
+
+                        Button {
+                            model.removeHabit(snap.habit.id)
+                        } label: {
+                            Image(systemName: "trash")
+                        }
+                        .buttonStyle(.borderless)
+                        .foregroundStyle(.secondary)
                     }
-                    .buttonStyle(.plain)
-                    .disabled(snap.habit.blocked)
+                }
+
+                HStack(spacing: 8) {
+                    TextField("Add habit…", text: $model.newHabitName)
+                        .textFieldStyle(.roundedBorder)
+                    Button("Add") {
+                        model.addHabit()
+                    }
+                    .buttonStyle(.borderedProminent)
                 }
 
                 Divider()

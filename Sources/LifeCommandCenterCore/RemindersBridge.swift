@@ -372,6 +372,35 @@ public final class RemindersBridge: @unchecked Sendable {
         )
     }
 
+    /// Pure Foundation "Focus" highlighting for the Today view.
+    /// URGENT = high priority (Apple 1...4) OR overdue. TODAY = due today, excluding anything already URGENT.
+    /// Completed items are ignored and each bucket is sorted with the shared ordering.
+    public static func focusHighlights(
+        _ items: [ReminderItem],
+        at now: Date = Date(),
+        timeZone: TimeZone = TideEngine.fortalezaTimeZone
+    ) -> ReminderFocusSummary {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = timeZone
+        let todayStart = cal.startOfDay(for: now)
+        let tomorrowStart = cal.date(byAdding: .day, value: 1, to: todayStart) ?? now
+
+        let active = items.filter { !$0.isCompleted }
+
+        let urgent = sortItems(active.filter { item in
+            item.isHighPriority || item.isOverdue(at: now, timeZone: timeZone)
+        })
+
+        let urgentIDs = Set(urgent.map(\.id))
+        let today = sortItems(active.filter { item in
+            guard !urgentIDs.contains(item.id) else { return false }
+            guard let due = item.dueDate else { return false }
+            return due >= todayStart && due < tomorrowStart
+        })
+
+        return ReminderFocusSummary(urgent: urgent, today: today)
+    }
+
     /// Pure Foundation urgency grouping (Overdue / Today / Upcoming). Empty bands are omitted.
     public static func groupByUrgency(
         _ items: [ReminderItem],

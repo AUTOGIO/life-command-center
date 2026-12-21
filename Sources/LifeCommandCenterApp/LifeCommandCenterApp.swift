@@ -14,8 +14,9 @@ struct LifeCommandCenterApp: App {
     var body: some Scene {
         WindowGroup("Life Command Center", id: "main") {
             MainContentView(model: model)
-                .frame(minWidth: 1080, minHeight: 720)
                 .environment(\.lccPalette, model.palette)
+                .scaleEffect(model.fontScale)
+                .frame(minWidth: 1080, minHeight: 720)
                 .preferredColorScheme(model.colorMode == .bloomberg ? .dark : nil)
                 .tint(model.palette.accent)
                 .background(model.palette.background)
@@ -53,6 +54,26 @@ struct LifeCommandCenterApp: App {
                     model.showingSettings = true
                 }
                 .keyboardShortcut(",", modifiers: .command)
+
+                Divider()
+
+                Button("Larger Text") {
+                    model.increaseFontScale()
+                }
+                .keyboardShortcut("+", modifiers: .command)
+                .disabled(!model.canIncreaseFontScale)
+
+                Button("Smaller Text") {
+                    model.decreaseFontScale()
+                }
+                .keyboardShortcut("-", modifiers: .command)
+                .disabled(!model.canDecreaseFontScale)
+
+                Button("Actual Size") {
+                    model.resetFontScale()
+                }
+                .keyboardShortcut("0", modifiers: .command)
+                .disabled(model.isDefaultFontScale)
             }
         }
 
@@ -113,6 +134,22 @@ private struct MainContentView: View {
             }
             .toolbar {
                 ToolbarItemGroup(placement: .primaryAction) {
+                    Button {
+                        model.decreaseFontScale()
+                    } label: {
+                        Label("Smaller Text", systemImage: "textformat.size.smaller")
+                    }
+                    .disabled(!model.canDecreaseFontScale)
+                    .help("Decrease text size")
+
+                    Button {
+                        model.increaseFontScale()
+                    } label: {
+                        Label("Larger Text", systemImage: "textformat.size.larger")
+                    }
+                    .disabled(!model.canIncreaseFontScale)
+                    .help("Increase text size")
+
                     Button {
                         model.reloadDerivedState()
                         model.refreshCalendar()

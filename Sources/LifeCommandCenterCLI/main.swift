@@ -94,7 +94,8 @@ private func printUsage() {
           life-cc open <name>                             Launch a companion app, launcher, or CLI tool
           life-cc reminders [lists | add <title> | done <id> | create-list <name> | delete-list <name>]
                                                   List, group by list, add, complete, create list, or remove empty list
-          life-cc habits [toggle <id>]                    List habits & streaks or toggle gym|kite|muay|dogs
+          life-cc habits [toggle <id> | add <name> | remove <id>]
+                                                  List, toggle, add, or remove habits
           life-cc projects [add <name> | remove <id>]     List, add, or remove AI projects
           life-cc session [start <id> | stop | status]    Track deep-work AI session timer
           life-cc shoulder [minus | heal | set <days>]    Manage shoulder recovery countdown
@@ -506,10 +507,25 @@ private func runCLI() async throws {
         }
 
     case "habits":
-        if opts.subArgs.first == "toggle", opts.subArgs.count >= 2 {
+        let habitAction = opts.subArgs.first ?? "list"
+        if habitAction == "toggle" {
+            guard opts.subArgs.count >= 2 else {
+                throw LCCError.invalidData("Usage: life-cc habits toggle <id>")
+            }
             let id = opts.subArgs[1]
             let done = try store.toggleHabit(id: id)
             print("Habit '\(id)' -> \(done ? "DONE" : "OPEN")")
+        } else if habitAction == "add" {
+            let name = opts.subArgs.dropFirst().joined(separator: " ")
+            let created = try store.addHabit(name: name)
+            print("Added habit \(created.id): \(created.name)")
+        } else if habitAction == "remove" {
+            guard opts.subArgs.count >= 2 else {
+                throw LCCError.invalidData("Usage: life-cc habits remove <id>")
+            }
+            let id = opts.subArgs[1]
+            try store.removeHabit(id: id)
+            print("Removed habit \(id)")
         }
         let snaps = store.habitSnapshots()
         if opts.json {

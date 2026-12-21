@@ -76,4 +76,99 @@ final class ConditionsAndStateTests: XCTestCase {
         XCTAssertEqual(week.gymDays, 1)
         XCTAssertEqual(week.bestStreak, 1)
     }
+
+    func testAddHabitSlugsNameAndPersists() throws {
+        let (store, stateURL, tempDir) = try makeTempStore()
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let created = try store.addHabit(name: "Morning Walk")
+        XCTAssertEqual(created.id, "morning-walk")
+        XCTAssertEqual(created.name, "Morning Walk")
+        XCTAssertEqual(created.emoji, "")
+        XCTAssertFalse(created.blocked)
+        XCTAssertEqual(store.state.habits.last?.id, "morning-walk")
+
+        let reloaded = StateStore(stateURL: stateURL)
+        XCTAssertEqual(reloaded.state.habits.last?.id, "morning-walk")
+        XCTAssertEqual(reloaded.state.habits.last?.name, "Morning Walk")
+    }
+
+    func testAddHabitRejectsEmptyAndDuplicateNames() throws {
+        let (store, _, tempDir) = try makeTempStore()
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        XCTAssertThrowsError(try store.addHabit(name: "   "))
+        XCTAssertThrowsError(try store.addHabit(name: "gym"))
+        XCTAssertThrowsError(try store.addHabit(name: "GYM"))
+    }
+
+    func testAddHabitDisambiguatesSlugCollisions() throws {
+        let (store, _, tempDir) = try makeTempStore()
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let first = try store.addHabit(name: "Morning Walk")
+        let second = try store.addHabit(name: "Morning-Walk")
+        XCTAssertEqual(first.id, "morning-walk")
+        XCTAssertEqual(second.id, "morning-walk-2")
+    }
+
+    func testRemoveHabitKeepsLogAndDropsSnapshot() throws {
+        let (store, stateURL, tempDir) = try makeTempStore()
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let now = Date()
+        _ = try store.addHabit(name: "Morning Walk")
+        XCTAssertTrue(try store.toggleHabit(id: "morning-walk", at: now))
+        try store.removeHabit(id: "morning-walk")
+
+        XCTAssertFalse(store.state.habits.contains { $0.id == "morning-walk" })
+        XCTAssertFalse(store.habitSnapshots(at: now).contains { $0.habit.id == "morning-walk" })
+        let todayKey = StateStore.dateKey(for: now)
+        XCTAssertTrue((store.state.habitLog[todayKey] ?? []).contains("morning-walk"))
+
+        let reloaded = StateStore(stateURL: stateURL, now: now)
+        XCTAssertFalse(reloaded.state.habits.contains { $0.id == "morning-walk" })
+        XCTAssertTrue((reloaded.state.habitLog[todayKey] ?? []).contains("morning-walk"))
+    }
+
+    func testHeatmapIgnoresRemovedHabitLogIDs() throws {
+        let (store, _, tempDir) = try makeTempStore()
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let now = Date()
+        try store.healShoulder(at: now)
+        _ = try store.addHabit(name: "Morning Walk")
+        XCTAssertTrue(try store.toggleHabit(id: "gym", at: now))
+        XCTAssertTrue(try store.toggleHabit(id: "morning-walk", at: now))
+
+        let before = store.heatmap28(endingOn: now).last
+        XCTAssertEqual(before?.completedCount, 2)
+        XCTAssertEqual(before?.availableCount, 5)
+
+        try store.removeHabit(id: "morning-walk")
+        let after = store.heatmap28(endingOn: now).last
+        XCTAssertEqual(after?.completedCount, 1)
+        XCTAssertEqual(after?.availableCount, 4)
+
+        let week = store.buildWeekSummary(endingOn: now)
+        XCTAssertEqual(week.days.last?.completedCount, 1)
+        XCTAssertFalse(week.perHabitPct.contains { $0.habit.id == "morning-walk" })
+    }
+
+    func testToggleUnknownHabitThrows() throws {
+        let (store, _, tempDir) = try makeTempStore()
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        XCTAssertThrowsError(try store.toggleHabit(id: "missing-habit"))
+        _ = try store.addHabit(name: "Morning Walk")
+        try store.removeHabit(id: "morning-walk")
+        XCTAssertThrowsError(try store.toggleHabit(id: "morning-walk"))
+    }
+
+    private func makeTempStore() throws -> (StateStore, URL, URL) {
+        let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("lcc-habit-\(UUID().uuidString)")
+        let stateURL = tempDir.appendingPathComponent("state.json")
+        let store = StateStore(stateURL: stateURL)
+        return (store, stateURL, tempDir)
+    }
 }

@@ -1,12 +1,12 @@
 # AGENTS.md — Life Command Center
 
-Apple-native personal daily command center (Swift 6.2 · macOS 26+ Tahoe · zero external dependencies).
+Apple-native personal daily command center (Swift 6.2 · macOS 26+ Tahoe · zero third-party/network dependencies; one local-path Apple-only brand kit).
 
 ## Folder layout
 
 | Path | Purpose |
 |---|---|
-| `Package.swift` | SwiftPM manifest (`LifeCommandCenterCore`, `life-cc`, `LifeCommandCenterApp`, `LifeCommandCenterCoreTests`; `dependencies: []`) |
+| `Package.swift` | SwiftPM manifest (`LifeCommandCenterCore`, `life-cc`, `LifeCommandCenterApp`, `LifeCommandCenterCoreTests`; zero third-party/network dependencies; one local-path Apple-only brand kit: `gmt-brand-kit`) |
 | `Sources/LifeCommandCenterCore/` | Core engines (`TideEngine`, `WeatherService`, `ConditionsAndNudgeEngine`, `StateStore`, `CalendarBridge`, `NativeAppsBridge`, `Models`) + `Resources/tides2026.json`. `NativeAppsBridge` scans `~/Applications/my-apps` apps, launchers, and CLI tools for System Cockpit. |
 | `Sources/LifeCommandCenterCLI/` | `life-cc` CLI executable |
 | `Sources/LifeCommandCenterApp/` | SwiftUI + Swift Charts + EventKit `LifeCommandCenter.app` |
@@ -17,7 +17,7 @@ Apple-native personal daily command center (Swift 6.2 · macOS 26+ Tahoe · zero
 
 ## Rules & Verification
 
-1. **Zero external dependencies:** Use only Apple frameworks (`Foundation`, `SwiftUI`, `Charts`, `EventKit`, `AppKit`). No npm, Node, Python, or third-party Swift packages.
+1. **Zero third-party/network dependencies; one local-path Apple-only brand kit:** Use Apple frameworks (`Foundation`, `SwiftUI`, `Charts`, `EventKit`, `AppKit`) plus the local-path `gmt-brand-kit` package (`GMTBrandKit`). No npm, Node, Python, remote SwiftPM packages, or third-party Swift packages.
 2. **Safe resource loading in standalone CLIs:** Never invoke unconditional `Bundle.module` inside library code linked by `dist/life-cc`; keep `TideEngine.resolveTideJSONURL` probing safe `Bundle(url:)` / app bundle / repo paths.
 3. Keep paths portable (`~/` or relative; never hardcode `/Users/<name>/`).
 4. Verify every change:

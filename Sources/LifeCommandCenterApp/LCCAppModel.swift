@@ -34,11 +34,17 @@ enum LCCSidebarTab: String, CaseIterable, Identifiable {
 final class LCCAppModel {
     static let shared = LCCAppModel()
     static let colorModeKey = "LCC.colorMode"
+    static let fontScaleKey = "LCC.fontScaleStep"
+
+    /// Geometric zoom factors used by the A- / A+ controls. Index `defaultFontScaleStep` (1.0) is actual size.
+    static let fontScaleFactors: [CGFloat] = [0.8, 0.9, 1.0, 1.15, 1.3, 1.5, 1.7]
+    static let defaultFontScaleStep = 2
 
     var selectedTab: LCCSidebarTab = .today
     var showingSettings: Bool = false
     var now: Date = Date()
     var colorMode: LCCColorMode
+    var fontScaleStep: Int
 
     var currentWind: WindCurrent?
     var forecast48h: [WindHourlyPoint] = []
@@ -86,6 +92,7 @@ final class LCCAppModel {
     var selectedMood: String?
     var newProjectName: String = ""
     var newProjectPriority: ProjectPriority = .medium
+    var newHabitName: String = ""
     var weatherError: String?
     var statusBannerMessage: String?
     var isRefreshingWeather: Bool = false
@@ -117,6 +124,15 @@ final class LCCAppModel {
         reminderBands.first(where: { $0.kind == .overdue })?.items.count ?? 0
     }
 
+    /// Pinned "Focus" buckets (URGENT + TODAY), derived live from the loaded reminders and current time.
+    var reminderFocus: ReminderFocusSummary {
+        RemindersBridge.focusHighlights(allIncompleteReminders, at: now)
+    }
+
+    var urgentRemindersCount: Int {
+        reminderFocus.urgentCount
+    }
+
     var menuBarLabel: String {
         if let active = store.state.activeSession {
             return "SESSION \(activeSessionElapsedString()) · \(active.projectName)"
@@ -137,6 +153,12 @@ final class LCCAppModel {
     init(store: StateStore = StateStore()) {
         self.store = store
         self.colorMode = LCCColorMode(rawValue: UserDefaults.standard.string(forKey: Self.colorModeKey) ?? "") ?? .standard
+        if UserDefaults.standard.object(forKey: Self.fontScaleKey) != nil {
+            let saved = UserDefaults.standard.integer(forKey: Self.fontScaleKey)
+            self.fontScaleStep = min(max(saved, 0), Self.fontScaleFactors.count - 1)
+        } else {
+            self.fontScaleStep = Self.defaultFontScaleStep
+        }
         self.tideEngine = try? TideEngine.loadDefault()
         let sharedStore = EKEventStore()
         self.eventStore = sharedStore
@@ -564,6 +586,17 @@ final class LCCAppModel {
         reloadDerivedState()
     }
 
+    func addHabit() {
+        guard (try? store.addHabit(name: newHabitName)) != nil else { return }
+        newHabitName = ""
+        reloadDerivedState()
+    }
+
+    func removeHabit(_ id: String) {
+        try? store.removeHabit(id: id)
+        reloadDerivedState()
+    }
+
     func decrementShoulder() {
         _ = try? store.decrementShoulderDay(at: now)
         reloadDerivedState()
@@ -622,6 +655,26 @@ final class LCCAppModel {
     func toggleBloombergPalette() {
         colorMode = colorMode == .bloomberg ? .standard : .bloomberg
         UserDefaults.standard.set(colorMode.rawValue, forKey: Self.colorModeKey)
+    }
+
+    /// Global zoom factor applied to the whole app content, driven by the toolbar A- / A+ buttons.
+    var fontScale: CGFloat {
+        Self.fontScaleFactors[min(max(fontScaleStep, 0), Self.fontScaleFactors.count - 1)]
+    }
+
+    var canIncreaseFontScale: Bool { fontScaleStep < Self.fontScaleFactors.count - 1 }
+    var canDecreaseFontScale: Bool { fontScaleStep > 0 }
+    var isDefaultFontScale: Bool { fontScaleStep == Self.defaultFontScaleStep }
+
+    func increaseFontScale() { setFontScaleStep(fontScaleStep + 1) }
+    func decreaseFontScale() { setFontScaleStep(fontScaleStep - 1) }
+    func resetFontScale() { setFontScaleStep(Self.defaultFontScaleStep) }
+
+    private func setFontScaleStep(_ step: Int) {
+        let clamped = min(max(step, 0), Self.fontScaleFactors.count - 1)
+        guard clamped != fontScaleStep else { return }
+        fontScaleStep = clamped
+        UserDefaults.standard.set(clamped, forKey: Self.fontScaleKey)
     }
 
     func setMood(_ mood: String) {

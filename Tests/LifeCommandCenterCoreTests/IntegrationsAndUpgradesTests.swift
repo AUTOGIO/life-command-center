@@ -70,6 +70,44 @@ final class IntegrationsAndUpgradesTests: XCTestCase {
         XCTAssertEqual(bands[2].items.map(\.title), ["Tomorrow Task"])
     }
 
+    func testRemindersFocusHighlights() throws {
+        let cal = {
+            var c = Calendar(identifier: .gregorian)
+            c.timeZone = TideEngine.fortalezaTimeZone
+            return c
+        }()
+        let now = try XCTUnwrap(StateStore.parseDateKey("2026-12-14"))
+        let yesterday = cal.date(byAdding: .day, value: -1, to: now)!
+        let tomorrow = cal.date(byAdding: .day, value: 1, to: now)!
+
+        let items = [
+            ReminderItem(id: "1", title: "Overdue Task", dueDate: yesterday, listName: "General"),
+            ReminderItem(id: "2", title: "Today Task", dueDate: now, listName: "Home"),
+            ReminderItem(id: "3", title: "Tomorrow Task", dueDate: tomorrow, listName: "Market"),
+            ReminderItem(id: "4", title: "High Undated", dueDate: nil, listName: "To Do", priority: 1),
+            ReminderItem(id: "5", title: "Today High", dueDate: now, listName: "To Do", priority: 1),
+            ReminderItem(id: "6", title: "Completed Today", dueDate: now, listName: "General", isCompleted: true),
+        ]
+
+        let focus = RemindersBridge.focusHighlights(items, at: now)
+
+        // URGENT = overdue OR high priority (undated high + today-high both qualify).
+        XCTAssertEqual(Set(focus.urgent.map(\.title)), ["Overdue Task", "High Undated", "Today High"])
+        // TODAY excludes anything already URGENT (so "Today High" is not duplicated) and excludes completed.
+        XCTAssertEqual(focus.today.map(\.title), ["Today Task"])
+        XCTAssertEqual(focus.urgentCount, 3)
+        XCTAssertEqual(focus.todayCount, 1)
+        XCTAssertFalse(focus.isEmpty)
+    }
+
+    func testRemindersFocusHighlightsEmpty() throws {
+        let now = try XCTUnwrap(StateStore.parseDateKey("2026-12-14"))
+        let empty = RemindersBridge.focusHighlights([], at: now)
+        XCTAssertTrue(empty.isEmpty)
+        XCTAssertEqual(empty.urgentCount, 0)
+        XCTAssertEqual(empty.todayCount, 0)
+    }
+
     func testPulseBridgeLoadsSnapshotAndDetectsFinanceSensitivity() throws {
         let fm = FileManager.default
         let tempDir = fm.temporaryDirectory.appendingPathComponent("lcc-pulse-\(UUID().uuidString)")
