@@ -19,7 +19,7 @@ struct LifeCommandCenterApp: App {
                 .preferredColorScheme(model.colorMode == .bloomberg ? .dark : nil)
                 .tint(model.palette.accent)
                 .background(model.palette.background)
-                .companyBrandWatermark()
+                .companyBrandWatermark(corner: .bottomLeading)
                 .onAppear {
                     model.start()
                 }
