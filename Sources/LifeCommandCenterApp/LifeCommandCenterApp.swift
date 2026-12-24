@@ -109,16 +109,48 @@ private struct ZoomedContent<Content: View>: View {
     }
 }
 
-private struct MainContentView: View {
+struct MainContentView: View {
     @Bindable var model: LCCAppModel
+    @State private var selection: CommandSelection
+
+    init(model: LCCAppModel, selection: CommandSelection = CommandSelection(date: Date())) {
+        self.model = model
+        _selection = State(initialValue: selection)
+    }
 
     var body: some View {
         NavigationSplitView {
-            List(LCCSidebarTab.allCases, selection: $model.selectedTab) { tab in
-                Label(tab.rawValue, systemImage: tab.symbol)
-                    .tag(tab)
+            List(selection: $model.selectedTab) {
+                Section("Workspaces") {
+                    ForEach(LCCSidebarTab.allCases) { tab in
+                        Label(tab.rawValue, systemImage: tab.symbol).tag(tab)
+                    }
+                }
+                Section("Feeds") {
+                    ForEach(["All", "Tide", "Wind", "Habits"], id: \.self) { feed in
+                        Button {
+                            selection.selectedFeed = feed
+                            model.selectedTab = .command
+                        } label: {
+                            Label(feed, systemImage: "circle.fill")
+                                .foregroundStyle(selection.selectedFeed == feed ? CommandTokens.cyan : .secondary)
+                        }.buttonStyle(.plain)
+                    }
+                }
+                Section("Habits") {
+                    ForEach(model.habitSnapshots) { habit in
+                        Button {
+                            selection.selectedHabitID = habit.id
+                            model.selectedTab = .command
+                        } label: {
+                            Label(habit.habit.name, systemImage: "circle.fill")
+                                .foregroundStyle(habit.habit.blocked ? CommandTokens.amber : CommandTokens.cyan)
+                        }.buttonStyle(.plain)
+                    }
+                }
             }
             .navigationTitle("LIFE_OS")
+            .navigationSplitViewColumnWidth(min: 220, ideal: 230, max: 240)
             .safeAreaInset(edge: .bottom) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(StateStore.dateKey(for: model.now))
@@ -142,6 +174,10 @@ private struct MainContentView: View {
         } detail: {
             Group {
                 switch model.selectedTab {
+                case .command:
+                    CommandCenterView(model: model, selection: selection)
+                case .habits:
+                    TodayView(model: model)
                 case .today:
                     TodayView(model: model)
                 case .conditions:

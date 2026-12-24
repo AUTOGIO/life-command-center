@@ -12,6 +12,8 @@ enum RemindersDisplayMode: String, CaseIterable, Identifiable {
 }
 
 enum LCCSidebarTab: String, CaseIterable, Identifiable {
+    case command = "Command Center"
+    case habits = "Habits"
     case today = "Today"
     case conditions = "Conditions & Tide"
     case week = "Week Review"
@@ -21,6 +23,8 @@ enum LCCSidebarTab: String, CaseIterable, Identifiable {
 
     var symbol: String {
         switch self {
+        case .command: return "square.grid.2x2"
+        case .habits: return "checkmark.circle"
         case .today: return "sun.max"
         case .conditions: return "wind"
         case .week: return "chart.bar.xaxis"
@@ -40,7 +44,7 @@ final class LCCAppModel {
     static let fontScaleFactors: [CGFloat] = [0.8, 0.9, 1.0, 1.15, 1.3, 1.5, 1.7]
     static let defaultFontScaleStep = 2
 
-    var selectedTab: LCCSidebarTab = .today
+    var selectedTab: LCCSidebarTab = .command
     var showingSettings: Bool = false
     var now: Date = Date()
     var colorMode: LCCColorMode

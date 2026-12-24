@@ -27,3 +27,11 @@ Apple-native personal daily command center (Swift 6.2 · macOS 26+ Tahoe · zero
    ./scripts/build_app.sh
    ~/Workspace/10-19_Operations/11_mac-config/install-my-apps.sh --build --write
    ```
+
+## Command Center interface
+
+- Use a collapsible 220–240 pt sidebar, a center canvas at least 600 pt wide, and a 280–320 pt inspector. Share an `@Observable` selection for date, feed and habit across the chart, heatmap, activity log and inspector.
+- Provide workspace navigation and a feed/habit registry; use a single toolbar with time ranges, feed filters, search, freshness and inspector toggle. Compose a three-tier canvas: interactive tide/wind chart, 28-day habit heatmap and 7-day review, and a compact synchronized activity table.
+- Use charcoal canvas, slate-black cards, subtle 1 pt borders and muted gridlines, cyan for optimal signals and amber for gusts and warnings. Use monospaced digits for numeric data.
+- Keep visualizations in 2D Swift Charts. Do not add Chart3D, SurfacePlot, Metal viewports, shaders, HealthKit, ECG or CPAP views.
+- UI verification requires a zero-error Xcode build, affected tests, and inspection of isolated chart, heatmap/review and full-shell previews.

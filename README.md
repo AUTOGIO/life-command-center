@@ -8,6 +8,9 @@
 - **Live Open-Meteo Wind (`WeatherService`)**: Async wind, gusts, direction, temperature, and 48-hour forecast in knots with custom GO KITE / GYM / TOO GUSTY / REPAIR verdict logic.
 - **Persistent State (`StateStore`)**: Atomic JSON storage at `~/Library/Application Support/LifeCommandCenter/state.json` (override with `LCC_STATE_PATH` or `--state-path`), habits + streaks + 28-day heatmap, shoulder recovery lock on Muay Thai, AI project timer & session history, mood & notes, and real 7-day weekly rollups.
 - **macOS Integrations**: Read-only `EventKit` Calendar bridge (`CalendarBridge`) for today's macOS events plus System Cockpit launcher (`NativeAppsBridge`) for `~/Applications/my-apps` apps, `launchers/*.command`, and `bin/` tools.
+- **Command Center**: A sidebar, interactive 2D tide and wind chart, 28-day habit heatmap, seven-day review, activity table, and day inspector share a date and habit selection. Tide is shown for today and wind for dates covered by the downloaded forecast. The activity table currently contains up to 28 days, including when 90D is selected; historical condition windows are not recorded.
+
+The isolated `#Preview` fixtures live in `Sources/LifeCommandCenterApp/CommandCenterPreviews.swift` and do not fetch network data. Xcode may require `ENABLE_DEBUG_DYLIB=YES` to render previews for the SwiftPM executable target.
 
 ## Quick Start (Installed `my-apps` Runner)
 
@@ -33,6 +36,7 @@ life-cc reminders [lists | add <title> | done <id> | create-list <name> | delete
 
 ```zsh
 swift test
+make lint-paths
 ./scripts/build_app.sh                              # outputs dist/LifeCommandCenter.app and dist/life-cc
 ~/Workspace/10-19_Operations/11_mac-config/install-my-apps.sh --build --write
 ```
