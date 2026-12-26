@@ -118,6 +118,11 @@ public final class StateStore: @unchecked Sendable {
         }
     }
 
+    public func replaceScheduleBlocks(_ blocks: [ScheduleBlock]) throws {
+        state.scheduleBlocks = ConditionsAndNudgeEngine.normalizedSchedule(blocks)
+        try save()
+    }
+
     public func updateSettings(_ transform: (inout LCCSettings) -> Void, at now: Date = Date()) throws {
         let prevDays = state.settings.shoulderDaysLeft
         transform(&state.settings)

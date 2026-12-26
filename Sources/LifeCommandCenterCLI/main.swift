@@ -144,8 +144,9 @@ private func runCLI() async throws {
         ))
         let pulse = PulseBridge.load()
         let verdict = ConditionsAndNudgeEngine.evaluateConditions(settings: store.state.settings, wind: wind, tide: tide)
-        let blockIdx = ConditionsAndNudgeEngine.currentBlockIndex()
-        let block = blockIdx >= 0 ? ConditionsAndNudgeEngine.scheduleBlocks[blockIdx] : nil
+        let blocks = ConditionsAndNudgeEngine.normalizedSchedule(store.state.scheduleBlocks)
+        let blockIdx = ConditionsAndNudgeEngine.currentBlockIndex(blocks: blocks)
+        let block = blocks.indices.contains(blockIdx) ? blocks[blockIdx] : nil
         let nudge = ConditionsAndNudgeEngine.buildNudge(state: store.state, verdict: verdict, pulse: pulse)
         let habits = store.habitSnapshots()
 

@@ -2,19 +2,27 @@ import Foundation
 
 /// Pure logic for GO KITE / GYM verdicts, daily schedule blocks, and time-aware nudges.
 public enum ConditionsAndNudgeEngine {
-    public static let scheduleBlocks: [ScheduleBlock] = [
-        ScheduleBlock(time: "23:00", name: "Sleep", icon: "", detail: "Target bedtime", startHour: 23, startMinute: 0, endHour: 7, endMinute: 0),
-        ScheduleBlock(time: "07:00", name: "Wake up", icon: "", detail: "Morning begins", startHour: 7, startMinute: 0, endHour: 8, endMinute: 0),
-        ScheduleBlock(time: "08:00", name: "Breakfast", icon: "", detail: "Fuel up", startHour: 8, startMinute: 0, endHour: 9, endMinute: 0),
-        ScheduleBlock(time: "09:00", name: "Physical block", icon: "", detail: "Gym or Kite", startHour: 9, startMinute: 0, endHour: 12, endMinute: 0),
-        ScheduleBlock(time: "12:00", name: "Recovery / Lunch", icon: "", detail: "Rest & refuel", startHour: 12, startMinute: 0, endHour: 14, endMinute: 0),
-        ScheduleBlock(time: "14:00", name: "AI Projects", icon: "", detail: "Deep work", startHour: 14, startMinute: 0, endHour: 18, endMinute: 0),
-        ScheduleBlock(time: "18:00", name: "Free / Dog time", icon: "", detail: "Wind down", startHour: 18, startMinute: 0, endHour: 20, endMinute: 0),
-        ScheduleBlock(time: "20:00", name: "Dinner / Relax", icon: "", detail: "Evening routine", startHour: 20, startMinute: 0, endHour: 23, endMinute: 0),
-    ]
+    /// Sorts by start time and sets each end to the next start. The last block wraps to the first.
+    public static func normalizedSchedule(_ blocks: [ScheduleBlock]) -> [ScheduleBlock] {
+        let sorted = blocks.sorted { lhs, rhs in
+            let left = lhs.startHour * 60 + lhs.startMinute
+            let right = rhs.startHour * 60 + rhs.startMinute
+            if left != right { return left < right }
+            return lhs.id < rhs.id
+        }
+        guard !sorted.isEmpty else { return [] }
+        return sorted.enumerated().map { index, block in
+            let next = sorted[(index + 1) % sorted.count]
+            var copy = block
+            copy.endHour = next.startHour
+            copy.endMinute = next.startMinute
+            return copy
+        }
+    }
 
     public static func currentBlockIndex(
         at date: Date = Date(),
+        blocks: [ScheduleBlock] = ScheduleBlock.defaults,
         timeZone: TimeZone = TideEngine.fortalezaTimeZone
     ) -> Int {
         var cal = Calendar(identifier: .gregorian)
@@ -22,7 +30,7 @@ public enum ConditionsAndNudgeEngine {
         let comps = cal.dateComponents([.hour, .minute], from: date)
         let totalMins = (comps.hour ?? 0) * 60 + (comps.minute ?? 0)
 
-        for (i, b) in scheduleBlocks.enumerated() {
+        for (i, b) in blocks.enumerated() {
             let start = b.startHour * 60 + b.startMinute
             var end = b.endHour * 60 + b.endMinute
             if end <= start { end += 24 * 60 }

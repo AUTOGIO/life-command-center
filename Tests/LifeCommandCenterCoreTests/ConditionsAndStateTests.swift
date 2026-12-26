@@ -155,6 +155,53 @@ final class ConditionsAndStateTests: XCTestCase {
         XCTAssertFalse(week.perHabitPct.contains { $0.habit.id == "morning-walk" })
     }
 
+    func testMissingScheduleBlocksDecodesToDefaults() throws {
+        let json = #"{"settings":{"lat":1,"lon":2}}"#.data(using: .utf8)!
+        let state = try JSONDecoder().decode(LCCState.self, from: json)
+        XCTAssertEqual(state.scheduleBlocks, ScheduleBlock.defaults)
+    }
+
+    func testCustomScheduleBlocksRoundTrip() throws {
+        let custom = ConditionsAndNudgeEngine.normalizedSchedule([
+            ScheduleBlock(id: "work", name: "Work", detail: "Focus", startHour: 10, startMinute: 0, endHour: 0, endMinute: 0),
+            ScheduleBlock(id: "rest", name: "Rest", detail: "Off", startHour: 18, startMinute: 15, endHour: 0, endMinute: 0),
+        ])
+        let state = LCCState(scheduleBlocks: custom)
+        let data = try JSONEncoder().encode(state)
+        let decoded = try JSONDecoder().decode(LCCState.self, from: data)
+        XCTAssertEqual(decoded.scheduleBlocks, custom)
+    }
+
+    func testNormalizedScheduleDerivesEndFromNextStart() {
+        let raw = [
+            ScheduleBlock(id: "b", name: "Second", detail: "later", startHour: 12, startMinute: 30, endHour: 0, endMinute: 0),
+            ScheduleBlock(id: "a", name: "First", detail: "earlier", startHour: 9, startMinute: 0, endHour: 1, endMinute: 0),
+        ]
+        let normalized = ConditionsAndNudgeEngine.normalizedSchedule(raw)
+        XCTAssertEqual(normalized.map(\.id), ["a", "b"])
+        XCTAssertEqual(normalized[0].time, "09:00")
+        XCTAssertEqual(normalized[0].endHour, 12)
+        XCTAssertEqual(normalized[0].endMinute, 30)
+        XCTAssertEqual(normalized[1].time, "12:30")
+        XCTAssertEqual(normalized[1].endHour, 9)
+        XCTAssertEqual(normalized[1].endMinute, 0)
+    }
+
+    func testCurrentBlockIndexUsesScheduleIncludingOvernightWrap() {
+        let blocks = ScheduleBlock.defaults
+        let afternoon = fortalezaDate(hour: 15, minute: 0)
+        let afternoonIdx = ConditionsAndNudgeEngine.currentBlockIndex(at: afternoon, blocks: blocks)
+        XCTAssertEqual(blocks[afternoonIdx].id, "ai")
+
+        let night = fortalezaDate(hour: 23, minute: 30)
+        let nightIdx = ConditionsAndNudgeEngine.currentBlockIndex(at: night, blocks: blocks)
+        XCTAssertEqual(blocks[nightIdx].id, "sleep")
+
+        let early = fortalezaDate(hour: 2, minute: 15)
+        let earlyIdx = ConditionsAndNudgeEngine.currentBlockIndex(at: early, blocks: blocks)
+        XCTAssertEqual(blocks[earlyIdx].id, "sleep")
+    }
+
     func testToggleUnknownHabitThrows() throws {
         let (store, _, tempDir) = try makeTempStore()
         defer { try? FileManager.default.removeItem(at: tempDir) }
@@ -163,6 +210,12 @@ final class ConditionsAndStateTests: XCTestCase {
         _ = try store.addHabit(name: "Morning Walk")
         try store.removeHabit(id: "morning-walk")
         XCTAssertThrowsError(try store.toggleHabit(id: "morning-walk"))
+    }
+
+    private func fortalezaDate(hour: Int, minute: Int) -> Date {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TideEngine.fortalezaTimeZone
+        return cal.date(from: DateComponents(year: 2026, month: 12, day: 21, hour: hour, minute: minute))!
     }
 
     private func makeTempStore() throws -> (StateStore, URL, URL) {

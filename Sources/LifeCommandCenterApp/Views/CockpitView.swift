@@ -23,7 +23,7 @@ struct CockpitView: View {
                 pulseSection
                 if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     shortcutRow(title: "Pinned", items: model.cockpitPinnedItems, empty: "Pin companions with the star on a card. Cmd-1…9 opens the first nine.")
-                    shortcutRow(title: "Recent", items: Array(model.cockpitRecentItems.prefix(6)), empty: "Opened companions show up here.")
+                    // Recent row removed 2026-12-23: repeated Pinned/category cards.
                 }
                 catalog
             }

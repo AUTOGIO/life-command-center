@@ -82,7 +82,48 @@ public enum NativeAppsBridge {
             }
         }
 
-        return items.sorted(by: catalogSort)
+        return deduplicated(items).sorted(by: catalogSort)
+    }
+
+    /// Cards that belong inside another app/project, plus bench/tensor/lab/demo
+    /// and CLI-duplicate cards (2026-12-23): keep binary/project, hide card.
+    /// Categories and real apps stay; Daily Ops stays 4.
+    private static let hiddenCardKeys: Set<String> = [
+        "lifecc", "gmcspatialbench", "gmcspatialapp",
+        // Bench / tensor / lab / demo / sim
+        "tensormatmulbench", "metalforgebench", "montecarlobench",
+        "siliconbenchmark", "metalforgesiliconlab", "hardwaretour",
+        "fulofilosim", "mycheat",
+        // CLI duplicates / backends of a kept app or launcher
+        "financas", "financeiropainel", "financeirosincronizar",
+        "ledgersniprunner", "pixextractorcursor",
+        "fulofiloterminal", "fulofilooperatorsetup",
+        // Internal sub-tools / demo components of another project.
+        // Only top-level cards Eddie opens directly stay (2026-12-23).
+        "controlefinanceiropainel", "controlefinanceirosincronizar",
+        "workspaceconstellation", "montecarlorisksurface",
+        "objectcapturecarousel", "receiptinflationtopo",
+        "cashflowterrain", "notebook3d",
+    ]
+
+    private static func isHiddenCard(_ key: String) -> Bool {
+        hiddenCardKeys.contains(key)
+            || key.contains("bench") || key.contains("tensor")
+            || key.hasSuffix("lab")
+    }
+
+    /// One card per tool: prefer app over launcher over CLI (beats/pios/hardware-tour).
+    private static func deduplicated(_ items: [InstalledAppItem]) -> [InstalledAppItem] {
+        var best: [String: InstalledAppItem] = [:]
+        for item in items {
+            let key = normalize(item.name)
+            guard !isHiddenCard(key) else { continue }
+            if let existing = best[key], kindRank(existing.kind) <= kindRank(item.kind) {
+                continue
+            }
+            best[key] = item
+        }
+        return Array(best.values)
     }
 
     public static func filter(_ items: [InstalledAppItem], query: String) -> [InstalledAppItem] {
@@ -182,6 +223,7 @@ public enum NativeAppsBridge {
 
     private static let financeKeys = [
         "financas", "controlefinanceiro", "financeiropainel", "financeirosincronizar", "ledgersnip",
+        "snipcapture",
     ]
     private static let pixKeys = ["pix"]
     private static let healthKeys = ["machealth", "macbookairbaseline", "siliconbenchmark"]
@@ -190,9 +232,10 @@ public enum NativeAppsBridge {
         "gmc", "metalforge", "montecarlo", "tensormatmul", "workspaceconstellation",
         "objectcapture", "cashflowterrain", "receiptinflation", "notebook3d",
     ]
+    /// Curated Daily Ops (2026-12-23): 4 app cards max. Everything else
+    /// (WorkflowSuggester, hardware-tour, my-cheat) falls through to Other.
     private static let dailyKeys = [
-        "dailypulse", "beats", "lifeos", "pios", "workflowsuggester", "yabai",
-        "lifecc", "mycheat", "snipcapture", "hardwaretour",
+        "dailypulse", "beats", "pios", "yabai",
     ]
 
     private static func makeItem(

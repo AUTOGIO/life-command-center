@@ -117,6 +117,9 @@ final class LCCAppModel {
     private var started = false
 
     var settings: LCCSettings { store.state.settings }
+    var scheduleBlocks: [ScheduleBlock] {
+        ConditionsAndNudgeEngine.normalizedSchedule(store.state.scheduleBlocks)
+    }
     var projects: [AIProject] { store.state.projects }
     var activeSession: ActiveSession? { store.state.activeSession }
 
@@ -207,7 +210,7 @@ final class LCCAppModel {
                 guard let self else { return }
                 self.now = Date()
                 self.updateTideOnly()
-                self.currentBlockIdx = ConditionsAndNudgeEngine.currentBlockIndex(at: self.now)
+                self.currentBlockIdx = ConditionsAndNudgeEngine.currentBlockIndex(at: self.now, blocks: self.scheduleBlocks)
                 self.refreshPulse()
                 self.refreshCockpit()
                 self.updateNudge()
@@ -225,7 +228,7 @@ final class LCCAppModel {
         habitSnapshots = store.habitSnapshots(at: current)
         heatmap28 = store.heatmap28(endingOn: current)
         weekSummary = store.buildWeekSummary(endingOn: current)
-        currentBlockIdx = ConditionsAndNudgeEngine.currentBlockIndex(at: current)
+        currentBlockIdx = ConditionsAndNudgeEngine.currentBlockIndex(at: current, blocks: scheduleBlocks)
         updateTideOnly()
         updateKiteWindows()
         updateNudge()
@@ -615,6 +618,11 @@ final class LCCAppModel {
         try? store.updateSettings({ settings in
             settings.kiteStatus = settings.kiteStatus == .ready ? .repair : .ready
         }, at: now)
+        reloadDerivedState()
+    }
+
+    func saveScheduleBlocks(_ blocks: [ScheduleBlock]) {
+        try? store.replaceScheduleBlocks(blocks)
         reloadDerivedState()
     }
 

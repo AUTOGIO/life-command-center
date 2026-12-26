@@ -4,10 +4,11 @@ import SwiftUI
 struct TodayView: View {
     @Bindable var model: LCCAppModel
     @State private var pendingDeleteListTitle: String?
+    @State private var showingScheduleEditor = false
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
+            VStack(alignment: .leading, spacing: 12) {
                 nudgeBanner
                 if let banner = model.statusBannerMessage {
                     HStack(spacing: 8) {
@@ -31,14 +32,14 @@ struct TodayView: View {
                 }
                 verdictCard
                 remindersSection
-                HStack(alignment: .top, spacing: 16) {
-                    VStack(spacing: 16) {
+                HStack(alignment: .top, spacing: 12) {
+                    VStack(spacing: 12) {
                         scheduleSection
                         calendarSection
                     }
                     .frame(maxWidth: .infinity)
 
-                    VStack(spacing: 16) {
+                    VStack(spacing: 12) {
                         habitsSection
                         workspacePulseSection
                         projectsSection
@@ -47,27 +48,42 @@ struct TodayView: View {
                     .frame(maxWidth: .infinity)
                 }
             }
-            .padding(24)
+            .padding(.horizontal, 20)
+            .padding(.vertical, 14)
         }
         .navigationTitle("Today")
+        .sheet(isPresented: $showingScheduleEditor) {
+            ScheduleEditorSheet(blocks: model.scheduleBlocks) { updated in
+                model.saveScheduleBlocks(updated)
+                showingScheduleEditor = false
+            } onCancel: {
+                showingScheduleEditor = false
+            }
+        }
     }
 
     private var nudgeBanner: some View {
         HStack(spacing: 12) {
             Text(model.nudge.message)
-                .font(.callout.weight(.medium))
+                .font(.callout.weight(.semibold))
+                .foregroundStyle(.white)
             Spacer()
             ForEach(model.nudge.tags, id: \.self) { tag in
                 Text(tag)
                     .font(.caption.weight(.semibold))
                     .padding(.horizontal, 8)
                     .padding(.vertical, 4)
-                    .background(Color.accentColor.opacity(0.16))
+                    .background(Color(lccHex: 0xC9A227).opacity(0.22))
+                    .foregroundStyle(Color(lccHex: 0xE8C766))
                     .clipShape(Capsule())
             }
         }
-        .padding(14)
-        .background(.background.secondary)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .background(
+            LinearGradient(colors: [Color(lccHex: 0x0B2440), Color(lccHex: 0x07182E)], startPoint: .leading, endPoint: .trailing)
+        )
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color(lccHex: 0xC9A227).opacity(0.35), lineWidth: 1))
         .clipShape(RoundedRectangle(cornerRadius: 12))
     }
 
@@ -102,48 +118,94 @@ struct TodayView: View {
     }
 
     private var verdictCard: some View {
-        let stateColor: Color = {
-            model.palette.verdict(model.verdict.state)
-        }()
+        let stateColor: Color = model.palette.verdict(model.verdict.state)
+        let gold = Color(lccHex: 0xC9A227)
 
-        return HStack(spacing: 16) {
-            VStack(alignment: .leading, spacing: 4) {
+        return HStack(spacing: 18) {
+            VStack(alignment: .leading, spacing: 3) {
                 Text(model.verdict.headline)
-                    .font(.system(size: 30, weight: .bold, design: .rounded))
+                    .font(.system(size: 34, weight: .bold, design: .monospaced))
                     .foregroundStyle(stateColor)
                 Text(model.verdict.reason)
                     .font(.callout)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.white.opacity(0.72))
+                    .lineLimit(2)
             }
-            Spacer()
-            VStack(alignment: .trailing, spacing: 6) {
+            .layoutPriority(1)
+
+            Spacer(minLength: 12)
+
+            HStack(spacing: 10) {
+                if let wind = model.currentWind {
+                    metricChip(
+                        label: "WIND",
+                        value: String(format: "%.1f kt", wind.speedKt),
+                        detail: "need \(String(format: "%.0f", model.settings.minWindKt))+ · gusts \(String(format: "%.0f", wind.gustsKt))",
+                        tint: model.verdict.windOk == true ? model.palette.ok : model.palette.warn
+                    )
+                }
+                if let tide = model.tideReading {
+                    metricChip(
+                        label: "TIDE",
+                        value: tide.formattedHeight,
+                        detail: "max \(String(format: "%.1f", model.settings.maxTideM))m",
+                        tint: model.verdict.tideOk == true ? model.palette.ok : model.palette.warn
+                    )
+                }
+            }
+
+            VStack(alignment: .trailing, spacing: 7) {
                 Text(model.verdict.badgeText)
                     .font(.caption.bold())
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 4)
-                    .background(stateColor.opacity(0.2))
+                    .padding(.horizontal, 11)
+                    .padding(.vertical, 5)
+                    .background(stateColor.opacity(0.22))
                     .foregroundStyle(stateColor)
+                    .overlay(Capsule().stroke(stateColor.opacity(0.55), lineWidth: 1))
                     .clipShape(Capsule())
                 Button(model.settings.kiteStatus == .ready ? "Kites: Ready" : "Kites: Repair (Tap)") {
                     model.toggleKiteStatus()
                 }
                 .buttonStyle(.borderless)
-                .font(.caption)
+                .font(.caption.weight(.medium))
+                .foregroundStyle(Color(lccHex: 0xE8C766))
             }
         }
-        .padding(16)
-        .background(stateColor.opacity(0.08))
-        .overlay(
-            RoundedRectangle(cornerRadius: 12)
-                .stroke(stateColor.opacity(0.35), lineWidth: 1)
+        .padding(.horizontal, 18)
+        .padding(.vertical, 14)
+        .background(
+            LinearGradient(colors: [Color(lccHex: 0x0D2A4A), Color(lccHex: 0x07182E)], startPoint: .leading, endPoint: .trailing)
         )
-        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .overlay(
+            RoundedRectangle(cornerRadius: 14)
+                .stroke(gold.opacity(0.5), lineWidth: 1)
+        )
+        .clipShape(RoundedRectangle(cornerRadius: 14))
+    }
+
+    private func metricChip(label: String, value: String, detail: String, tint: Color) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(label)
+                .font(.caption2.bold())
+                .foregroundStyle(Color(lccHex: 0xE8C766))
+            Text(value)
+                .font(.title3.monospacedDigit().bold())
+                .foregroundStyle(.white)
+            Text(detail)
+                .font(.caption2.monospacedDigit())
+                .foregroundStyle(.white.opacity(0.62))
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(Color.white.opacity(0.06))
+        .overlay(RoundedRectangle(cornerRadius: 10).stroke(tint.opacity(0.45), lineWidth: 1))
+        .clipShape(RoundedRectangle(cornerRadius: 10))
     }
 
     private var scheduleSection: some View {
-        GroupBox("Daily Blocks (Fortaleza)") {
-            VStack(alignment: .leading, spacing: 8) {
-                ForEach(Array(ConditionsAndNudgeEngine.scheduleBlocks.enumerated()), id: \.element.id) { idx, block in
+        GroupBox {
+            VStack(alignment: .leading, spacing: 5) {
+                ForEach(Array(model.scheduleBlocks.enumerated()), id: \.element.id) { idx, block in
                     let active = idx == model.currentBlockIdx
                     HStack(spacing: 10) {
                         Text(block.time)
@@ -167,13 +229,21 @@ struct TodayView: View {
                                 .clipShape(Capsule())
                         }
                     }
-                    .padding(.vertical, 3)
+                    .padding(.vertical, 2)
                     .padding(.horizontal, 6)
                     .background(active ? Color.accentColor.opacity(0.09) : Color.clear)
                     .clipShape(RoundedRectangle(cornerRadius: 6))
                 }
             }
             .padding(.vertical, 4)
+        } label: {
+            HStack {
+                Text("Daily Blocks (Fortaleza)")
+                Spacer()
+                Button("Customize") {
+                    showingScheduleEditor = true
+                }
+            }
         }
     }
 
@@ -226,7 +296,7 @@ struct TodayView: View {
 
     private var remindersSection: some View {
         GroupBox {
-            VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 10) {
                     Label("Apple Reminders", systemImage: "checklist")
                         .font(.headline)
@@ -308,7 +378,7 @@ struct TodayView: View {
 
                     if model.remindersDisplayMode == .byList {
                         LazyVGrid(
-                            columns: [GridItem(.adaptive(minimum: 215), spacing: 12, alignment: .top)],
+                            columns: Array(repeating: GridItem(.flexible(), spacing: 12, alignment: .top), count: max(1, min(model.reminderListDivisions.count, 4))),
                             alignment: .leading,
                             spacing: 12
                         ) {
@@ -418,6 +488,7 @@ struct TodayView: View {
                 items: focus.urgent,
                 emptyText: "Nothing urgent"
             )
+            Divider()
             focusColumn(
                 title: "TODAY",
                 systemImage: "sun.max.fill",
@@ -426,10 +497,10 @@ struct TodayView: View {
                 emptyText: "Nothing due today"
             )
         }
-        .padding(12)
+        .padding(10)
         .background(
             LinearGradient(
-                colors: [Color.red.opacity(0.08), Color.blue.opacity(0.08)],
+                colors: [Color.red.opacity(0.07), Color(lccHex: 0x0B2440).opacity(0.35)],
                 startPoint: .leading,
                 endPoint: .trailing
             )
@@ -452,7 +523,7 @@ struct TodayView: View {
         let visible = Array(items.prefix(maxVisible))
         let hiddenCount = max(0, items.count - maxVisible)
 
-        return VStack(alignment: .leading, spacing: 6) {
+        return VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 6) {
                 Image(systemName: systemImage)
                     .foregroundStyle(tint)
@@ -518,7 +589,7 @@ struct TodayView: View {
         let tint = divisionColor(division.tintName)
         let isSelectedForQuickAdd = RemindersBridge.normalizeListName(model.newReminderList) == division.id
 
-        return VStack(alignment: .leading, spacing: 8) {
+        return VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
                 Image(systemName: division.systemImage)
                     .foregroundStyle(tint)
@@ -559,7 +630,7 @@ struct TodayView: View {
                     .foregroundStyle(.secondary)
                     .padding(.vertical, 2)
             } else {
-                VStack(alignment: .leading, spacing: 5) {
+                VStack(alignment: .leading, spacing: 4) {
                     ForEach(visibleItems) { item in
                         let isOverdue = isReminderOverdue(item)
                         Button {
@@ -595,7 +666,7 @@ struct TodayView: View {
                 }
             }
         }
-        .padding(12)
+        .padding(10)
         .frame(maxWidth: .infinity, alignment: .topLeading)
         .background(.background.secondary)
         .overlay(
@@ -725,7 +796,7 @@ struct TodayView: View {
 
     private var habitsSection: some View {
         GroupBox("Habits & 28-Day Heatmap") {
-            VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 7) {
                 ForEach(model.habitSnapshots) { snap in
                     HStack {
                         Button {
@@ -889,5 +960,147 @@ struct TodayView: View {
             }
             .padding(.vertical, 4)
         }
+    }
+}
+
+private struct ScheduleDraftRow: Identifiable, Equatable {
+    var id: String
+    var timeText: String
+    var name: String
+    var detail: String
+    var icon: String
+
+    init(block: ScheduleBlock) {
+        id = block.id
+        timeText = block.time
+        name = block.name
+        detail = block.detail
+        icon = block.icon
+    }
+
+    init(id: String, timeText: String, name: String, detail: String, icon: String) {
+        self.id = id
+        self.timeText = timeText
+        self.name = name
+        self.detail = detail
+        self.icon = icon
+    }
+}
+
+private struct ScheduleEditorSheet: View {
+    @State private var rows: [ScheduleDraftRow]
+    let onSave: ([ScheduleBlock]) -> Void
+    let onCancel: () -> Void
+
+    init(blocks: [ScheduleBlock], onSave: @escaping ([ScheduleBlock]) -> Void, onCancel: @escaping () -> Void) {
+        _rows = State(initialValue: blocks.map(ScheduleDraftRow.init(block:)))
+        self.onSave = onSave
+        self.onCancel = onCancel
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text("Customize Daily Blocks")
+                .font(.title3.bold())
+            Text("Each block runs until the next start time. The last block wraps to the first.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+
+            ScrollView {
+                VStack(spacing: 8) {
+                    ForEach($rows) { $row in
+                        HStack(spacing: 8) {
+                            TextField("HH:mm", text: $row.timeText)
+                                .frame(width: 72)
+                            TextField("Name", text: $row.name)
+                            TextField("Detail", text: $row.detail)
+                            Button {
+                                rows.removeAll { $0.id == row.id }
+                            } label: {
+                                Image(systemName: "minus.circle")
+                            }
+                            .buttonStyle(.borderless)
+                            .disabled(rows.count <= 1)
+                            .help("Remove block")
+                        }
+                    }
+                }
+            }
+
+            if let validationMessage {
+                Text(validationMessage)
+                    .font(.caption)
+                    .foregroundStyle(.red)
+            }
+
+            HStack {
+                Button("Add Block") {
+                    rows.append(ScheduleDraftRow(id: UUID().uuidString, timeText: "12:00", name: "", detail: "", icon: ""))
+                }
+                Button("Reset to Fortaleza defaults") {
+                    rows = ScheduleBlock.defaults.map(ScheduleDraftRow.init(block:))
+                }
+                Spacer()
+                Button("Cancel", action: onCancel)
+                Button("Save") {
+                    if let blocks = parsedBlocks() {
+                        onSave(blocks)
+                    }
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(validationMessage != nil)
+            }
+        }
+        .padding(20)
+        .frame(width: 680, height: 520)
+    }
+
+    private var validationMessage: String? {
+        if rows.isEmpty {
+            return "Add at least one block."
+        }
+        var seen: Set<Int> = []
+        for row in rows {
+            if row.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                return "Every block needs a name."
+            }
+            guard let minutes = Self.minutes(from: row.timeText) else {
+                return "Use HH:mm for each start time."
+            }
+            if !seen.insert(minutes).inserted {
+                return "Start times must be unique."
+            }
+        }
+        return nil
+    }
+
+    private func parsedBlocks() -> [ScheduleBlock]? {
+        guard validationMessage == nil else { return nil }
+        return rows.map { row in
+            let minutes = Self.minutes(from: row.timeText) ?? 0
+            return ScheduleBlock(
+                id: row.id,
+                name: row.name.trimmingCharacters(in: .whitespacesAndNewlines),
+                icon: row.icon,
+                detail: row.detail.trimmingCharacters(in: .whitespacesAndNewlines),
+                startHour: minutes / 60,
+                startMinute: minutes % 60,
+                endHour: 0,
+                endMinute: 0
+            )
+        }
+    }
+
+    private static func minutes(from text: String) -> Int? {
+        let parts = text.trimmingCharacters(in: .whitespacesAndNewlines).split(separator: ":", omittingEmptySubsequences: false)
+        guard parts.count == 2,
+              let hour = Int(parts[0]),
+              let minute = Int(parts[1]),
+              parts[1].count == 2,
+              (0...23).contains(hour),
+              (0...59).contains(minute) else {
+            return nil
+        }
+        return hour * 60 + minute
     }
 }

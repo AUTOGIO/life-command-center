@@ -189,6 +189,8 @@ public struct LCCState: Codable, Equatable, Sendable {
     public var cockpitPinnedIDs: [String]
     /// Recently opened companion catalog IDs, newest first.
     public var cockpitRecentIDs: [String]
+    /// Daily blocks shown on Today. Missing files keep `ScheduleBlock.defaults`.
+    public var scheduleBlocks: [ScheduleBlock]
 
     public init(
         settings: LCCSettings = LCCSettings(),
@@ -201,7 +203,8 @@ public struct LCCState: Codable, Equatable, Sendable {
         dailyMood: [String: String] = [:],
         dailyNotes: [String: String] = [:],
         cockpitPinnedIDs: [String] = [],
-        cockpitRecentIDs: [String] = []
+        cockpitRecentIDs: [String] = [],
+        scheduleBlocks: [ScheduleBlock] = ScheduleBlock.defaults
     ) {
         self.settings = settings
         self.habits = habits
@@ -214,11 +217,12 @@ public struct LCCState: Codable, Equatable, Sendable {
         self.dailyNotes = dailyNotes
         self.cockpitPinnedIDs = cockpitPinnedIDs
         self.cockpitRecentIDs = cockpitRecentIDs
+        self.scheduleBlocks = scheduleBlocks
     }
 
     private enum CodingKeys: String, CodingKey {
         case settings, habits, habitLog, projects, nextProjectId, sessions, activeSession
-        case dailyMood, dailyNotes, cockpitPinnedIDs, cockpitRecentIDs
+        case dailyMood, dailyNotes, cockpitPinnedIDs, cockpitRecentIDs, scheduleBlocks
     }
 
     public init(from decoder: Decoder) throws {
@@ -235,6 +239,7 @@ public struct LCCState: Codable, Equatable, Sendable {
         self.dailyNotes = try c.decodeIfPresent([String: String].self, forKey: .dailyNotes) ?? [:]
         self.cockpitPinnedIDs = try c.decodeIfPresent([String].self, forKey: .cockpitPinnedIDs) ?? []
         self.cockpitRecentIDs = try c.decodeIfPresent([String].self, forKey: .cockpitRecentIDs) ?? []
+        self.scheduleBlocks = try c.decodeIfPresent([ScheduleBlock].self, forKey: .scheduleBlocks) ?? defaults.scheduleBlocks
     }
 }
 
@@ -391,9 +396,8 @@ public struct ConditionsVerdict: Equatable, Sendable {
     }
 }
 
-public struct ScheduleBlock: Identifiable, Equatable, Sendable {
-    public var id: String { "\(time)-\(name)" }
-    public var time: String
+public struct ScheduleBlock: Codable, Identifiable, Equatable, Sendable {
+    public var id: String
     public var name: String
     public var icon: String
     public var detail: String
@@ -401,6 +405,43 @@ public struct ScheduleBlock: Identifiable, Equatable, Sendable {
     public var startMinute: Int
     public var endHour: Int
     public var endMinute: Int
+
+    public var time: String {
+        String(format: "%02d:%02d", startHour, startMinute)
+    }
+
+    public init(
+        id: String,
+        name: String,
+        icon: String = "",
+        detail: String,
+        startHour: Int,
+        startMinute: Int,
+        endHour: Int,
+        endMinute: Int
+    ) {
+        self.id = id
+        self.name = name
+        self.icon = icon
+        self.detail = detail
+        self.startHour = startHour
+        self.startMinute = startMinute
+        self.endHour = endHour
+        self.endMinute = endMinute
+    }
+
+    public static var defaults: [ScheduleBlock] {
+        [
+            ScheduleBlock(id: "sleep", name: "Sleep", detail: "Target bedtime", startHour: 23, startMinute: 0, endHour: 7, endMinute: 0),
+            ScheduleBlock(id: "wake", name: "Wake up", detail: "Morning begins", startHour: 7, startMinute: 0, endHour: 8, endMinute: 0),
+            ScheduleBlock(id: "breakfast", name: "Breakfast", detail: "Fuel up", startHour: 8, startMinute: 0, endHour: 9, endMinute: 0),
+            ScheduleBlock(id: "physical", name: "Physical block", detail: "Gym or Kite", startHour: 9, startMinute: 0, endHour: 12, endMinute: 0),
+            ScheduleBlock(id: "lunch", name: "Recovery / Lunch", detail: "Rest & refuel", startHour: 12, startMinute: 0, endHour: 14, endMinute: 0),
+            ScheduleBlock(id: "ai", name: "AI Projects", detail: "Deep work", startHour: 14, startMinute: 0, endHour: 18, endMinute: 0),
+            ScheduleBlock(id: "free", name: "Free / Dog time", detail: "Wind down", startHour: 18, startMinute: 0, endHour: 20, endMinute: 0),
+            ScheduleBlock(id: "dinner", name: "Dinner / Relax", detail: "Evening routine", startHour: 20, startMinute: 0, endHour: 23, endMinute: 0),
+        ]
+    }
 }
 
 public struct CalendarEventItem: Identifiable, Equatable, Sendable {
